@@ -68,6 +68,12 @@ data class UiState(
     val nowWeather: Weather? = null,
     val weather: Map<Long, Weather> = emptyMap(),
     val messages: List<String> = emptyList(),
+    /** One short line for the main screen when a fetch failed, e.g. "Offline – showing saved data". */
+    val status: String? = null,
+    /** True when the status line is a real fault rather than just being offline. */
+    val statusIsError: Boolean = false,
+    /** Full error text, shown from Settings › Error details. */
+    val errorDetails: List<String> = emptyList(),
     val dayOffset: Int = 0,
 )
 
@@ -185,7 +191,21 @@ class TidesViewModel(app: Application) : AndroidViewModel(app) {
     private var cWx: Map<Long, Weather> = emptyMap()
     private var cEvents: List<TidePoint>? = null
     private var cWt: List<TidePoint>? = null
-    private val msgs = linkedMapOf<String, String>()
+    /** Failures from the last refresh: full text, and whether it was only a lack of network. */
+    private val msgs = linkedMapOf<String, Pair<String, Boolean>>()
+    private var msgsAt: String = ""
+
+    /** No route, DNS failure, timeout or a dropped connection: the phone is (effectively) offline. */
+    private fun isNetworkFailure(t: Throwable): Boolean = generateSequence(t) { it.cause }.any {
+        it is java.net.UnknownHostException || it is java.net.ConnectException ||
+            it is java.net.SocketTimeoutException || it is java.net.NoRouteToHostException ||
+            it is javax.net.ssl.SSLException || it is java.net.SocketException
+    }
+
+    private fun fail(key: String, text: String, t: Throwable) {
+        msgs[key] = text to isNetworkFailure(t)
+        msgsAt = java.time.LocalTime.now(LONDON).format(DateTimeFormatter.ofPattern("HH:mm"))
+    }
     private var refreshJob: kotlinx.coroutines.Job? = null
 
     /** Redraws from whatever is held now. Cheap: all local arithmetic. */
@@ -193,7 +213,13 @@ class TidesViewModel(app: Application) : AndroidViewModel(app) {
         val now = Instant.now().epochSecond
         val from = now - DAYS_BACK * 86400L; val to = now + (DAYS_AHEAD + 1) * 86400L
         val src = thirdSource
-        val notes = msgs.values.toMutableList()
+        val notes = mutableListOf<String>()
+        val failures = msgs.values.toList()
+        val status = when {
+            failures.isEmpty() -> null
+            failures.all { it.second } -> "Offline – showing saved data"
+            else -> "Some data could not be updated – see Settings › Error details"
+        }
         if (src == "ukho" && ukhoKey.isBlank()) notes += "Add your free UKHO key in Settings to show the third curve."
         if (src == "worldtides" && worldTidesKey.isBlank()) notes += "Add your WorldTides key in Settings, or switch the third curve to UKHO."
         val obs = cObs; val wx = cWx; val events = cEvents; val wt = cWt
@@ -214,6 +240,9 @@ class TidesViewModel(app: Application) : AndroidViewModel(app) {
             nowWeather = wx[now - now % 3600],
             weather = wx,
             messages = notes,
+            status = status,
+            statusIsError = failures.any { !it.second },
+            errorDetails = failures.map { it.first }.let { l -> if (l.isEmpty()) l else listOf("Last refresh at $msgsAt") + l },
         )
     }
 
@@ -235,7 +264,8 @@ class TidesViewModel(app: Application) : AndroidViewModel(app) {
             }
             msgs.clear()
             if (!hasNetwork()) {
-                msgs["offline"] = "Offline: showing saved data. Tap Refresh when you are back online."
+                msgs["offline"] = "Android reports no network connection, so nothing was fetched. Tap Refresh when you are back online." to true
+                msgsAt = java.time.LocalTime.now(LONDON).format(DateTimeFormatter.ofPattern("HH:mm"))
                 publish(loading = false)
                 return@launch
             }
@@ -250,15 +280,15 @@ class TidesViewModel(app: Application) : AndroidViewModel(app) {
                     runCatching { withContext(Dispatchers.IO) { mergeObs(PooleGauge.fetch(gaugeSince)) } }
                         .onSuccess { cObs = it }
                         .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it
-                            msgs["obs"] = "Poole Quay gauge: ${redact(it.message, *keys)}" +
-                                if (cObs.isNotEmpty()) " (showing saved readings)" else "" }
+                            fail("obs", "Poole Quay gauge: ${redact(it.message, *keys)}" +
+                                if (cObs.isNotEmpty()) " (showing saved readings)" else "", it) }
                     publish(loading = true)
                 },
                 launch {
                     runCatching { withContext(Dispatchers.IO) { mergeWeather(BournemouthWeather.fetch()) } }
                         .onSuccess { cWx = it }
                         .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it
-                            msgs["wx"] = "Weather: ${redact(it.message, *keys)} (showing saved data)" }
+                            fail("wx", "Weather: ${redact(it.message, *keys)} (showing saved data)", it) }
                     publish(loading = true)
                 },
                 launch {
@@ -273,8 +303,8 @@ class TidesViewModel(app: Application) : AndroidViewModel(app) {
                         }
                     }.onSuccess { cEvents = it }
                         .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it
-                            msgs["uk"] = "UKHO: ${redact(it.message, *keys)}" +
-                                if (cEvents != null) " (showing saved times)" else "" }
+                            fail("uk", "UKHO: ${redact(it.message, *keys)}" +
+                                if (cEvents != null) " (showing saved times)" else "", it) }
                     publish(loading = true)
                 },
                 launch {
@@ -283,8 +313,8 @@ class TidesViewModel(app: Application) : AndroidViewModel(app) {
                     runCatching { withContext(Dispatchers.IO) { worldTides(key, from) } }
                         .onSuccess { cWt = it }
                         .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it
-                            msgs["wt"] = "WorldTides: ${redact(it.message, *keys)}" +
-                                if (cWt != null) " (showing saved curve)" else "" }
+                            fail("wt", "WorldTides: ${redact(it.message, *keys)}" +
+                                if (cWt != null) " (showing saved curve)" else "", it) }
                     publish(loading = true)
                 },
             )
@@ -369,6 +399,11 @@ fun TidesScreen(vm: TidesViewModel = viewModel()) {
                     selMin = java.time.LocalTime.now(LONDON).let { ((it.hour * 60 + it.minute + 5) / 10 * 10).coerceAtMost(1430) }.toFloat()
                 }, contentPadding = PaddingValues(horizontal = 12.dp)) { Text("Now") }
             }
+            s.status?.let {
+                Text(it, color = if (s.statusIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 13.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.clickable { showSettings = true })
+            }
             s.messages.forEach { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
             Spacer(Modifier.height(8.dp))
         }
@@ -398,7 +433,7 @@ fun TidesScreen(vm: TidesViewModel = viewModel()) {
         title = { Text("High and low waters – " + dayStart.format(DateTimeFormatter.ofPattern("EEE d MMM"))) },
         text = { Column(Modifier.verticalScroll(rememberScrollState())) { HighLowTable(s, from, to) } },
         confirmButton = { TextButton(onClick = { showTable = false }) { Text("Close") } })
-    if (showSettings) SettingsDialog(vm.ukhoKey, vm.worldTidesKey, vm.thirdSource, onDismiss = { showSettings = false }) { uk, wt, src ->
+    if (showSettings) SettingsDialog(vm.ukhoKey, vm.worldTidesKey, vm.thirdSource, s.errorDetails, onDismiss = { showSettings = false }) { uk, wt, src ->
         if (uk != vm.ukhoKey) vm.ukhoKey = uk
         if (wt != vm.worldTidesKey) vm.worldTidesKey = wt
         if (src != vm.thirdSource) vm.thirdSource = src
@@ -824,7 +859,7 @@ fun KeyHelpDialog(onClose: () -> Unit) {
 }
 
 @Composable
-fun SettingsDialog(ukho: String, worldTides: String, source: String, onDismiss: () -> Unit,
+fun SettingsDialog(ukho: String, worldTides: String, source: String, errors: List<String>, onDismiss: () -> Unit,
                    onSave: (String, String, String) -> Unit) {
     var uk by remember { mutableStateOf(ukho) }
     var wt by remember { mutableStateOf(worldTides) }
@@ -832,6 +867,15 @@ fun SettingsDialog(ukho: String, worldTides: String, source: String, onDismiss: 
     val hidden = androidx.compose.ui.text.input.PasswordVisualTransformation()
     var showHelp by remember { mutableStateOf(false) }
     if (showHelp) KeyHelpDialog { showHelp = false }
+    var showErrors by remember { mutableStateOf(false) }
+    if (showErrors) AlertDialog(onDismissRequest = { showErrors = false },
+        title = { Text("Error details") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                errors.forEach { Text(it, fontSize = 13.sp, modifier = Modifier.padding(bottom = 8.dp)) }
+            }
+        },
+        confirmButton = { TextButton(onClick = { showErrors = false }) { Text("Close") } })
     AlertDialog(onDismissRequest = onDismiss,
         title = { Text("Settings") },
         text = {
@@ -856,6 +900,10 @@ fun SettingsDialog(ukho: String, worldTides: String, source: String, onDismiss: 
                     visualTransformation = hidden)
                 Spacer(Modifier.height(8.dp))
                 Text("Keys are stored only on this phone.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(12.dp))
+                OutlinedButton(onClick = { showErrors = true }, enabled = errors.isNotEmpty()) {
+                    Text(if (errors.isEmpty()) "No errors" else "Error details (${errors.size - 1})")
+                }
             }
         },
         confirmButton = { TextButton(onClick = { onSave(uk, wt, src) }) { Text("Save") } },
