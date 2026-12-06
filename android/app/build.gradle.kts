@@ -11,14 +11,25 @@ android {
         applicationId = "uk.org.lilliput.pooletides"
         minSdk = 26
         targetSdk = 35
-        versionCode = 25
-        versionName = "0.8.7"
+        versionCode = 26
+        versionName = "0.8.8"
+    }
+    // One fixed key for every build (cloud or PC, debug or release), so a new APK always
+    // installs over the old one. The key is in the repo on purpose: this app is side-loaded,
+    // not on the Play Store. Use a private key if it is ever published there.
+    signingConfigs {
+        create("fixed") {
+            storeFile = file("poole-tides.jks")
+            storePassword = "pooletides"
+            keyAlias = "pooletides"
+            keyPassword = "pooletides"
+        }
     }
     buildTypes {
+        debug { signingConfig = signingConfigs.getByName("fixed") }
         release {
             isMinifyEnabled = false
-            // Signed with the debug key so the APK installs directly; use a real key for Play Store.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("fixed")
         }
     }
     compileOptions {
