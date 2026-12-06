@@ -80,6 +80,8 @@ data class UiState(
 /** How far back and ahead the app keeps and shows data, in days. */
 const val DAYS_BACK = 14
 const val DAYS_AHEAD = 13
+/** Longest the app may keep UKHO Discovery data (ADMIRALTY API terms, clause 5.7). */
+const val UKHO_KEEP_S = 24 * 3600L
 
 class TidesViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("poole_tides", Context.MODE_PRIVATE)
@@ -105,20 +107,30 @@ class TidesViewModel(app: Application) : AndroidViewModel(app) {
         get() = prefs.getString("third_source", null) ?: if (worldTidesKey.isNotBlank()) "worldtides" else "ukho"
         set(v) { prefs.edit().putString("third_source", v).apply(); refresh() }
 
-    /** UKHO's free tier only returns events from today; keep earlier ones so the curve covers the whole day. */
+    /**
+     * UKHO's free tier only returns events from today; keep earlier ones so the curve covers the whole day.
+     * The Discovery licence lets the app keep UKHO data for at most 24 hours (terms clause 5.7), so each
+     * event carries the time it was fetched and is dropped once that is more than UKHO_KEEP_S old.
+     */
+    private fun loadUkhoCache(now: Long = Instant.now().epochSecond): List<TidePoint> = runCatching {
+        val a = org.json.JSONArray(prefs.getString("ukho_cache", "[]"))
+        (0 until a.length()).map { a.getJSONObject(it) }
+            .filter { it.optLong("f", 0L) > now - UKHO_KEEP_S }
+            .map { TidePoint(it.getLong("t"), it.getDouble("h")) }
+    }.getOrDefault(emptyList())
+
     private fun mergeUkhoCache(fresh: List<TidePoint>): List<TidePoint> {
-        val old = runCatching {
-            org.json.JSONArray(prefs.getString("ukho_cache", "[]")).let { a ->
-                (0 until a.length()).map { val o = a.getJSONObject(it); TidePoint(o.getLong("t"), o.getDouble("h")) }
-            }
-        }.getOrDefault(emptyList())
-        val cutoff = Instant.now().epochSecond - DAYS_BACK * 86400
+        val now = Instant.now().epochSecond
+        val a0 = runCatching { org.json.JSONArray(prefs.getString("ukho_cache", "[]")) }.getOrDefault(org.json.JSONArray())
         val firstFresh = fresh.minOfOrNull { it.t } ?: Long.MAX_VALUE
-        val merged = (old.filter { it.t < firstFresh - 1800 && it.t > cutoff } + fresh).sortedBy { it.t }
+        val old = (0 until a0.length()).map { a0.getJSONObject(it) }
+            .filter { it.optLong("f", 0L) > now - UKHO_KEEP_S && it.getLong("t") < firstFresh - 1800 }
         val a = org.json.JSONArray()
-        merged.forEach { a.put(org.json.JSONObject().put("t", it.t).put("h", it.h)) }
+        (old.map { Triple(it.getLong("t"), it.getDouble("h"), it.getLong("f")) } +
+            fresh.map { Triple(it.t, it.h, now) }).sortedBy { it.first }
+            .forEach { (t, h, f) -> a.put(org.json.JSONObject().put("t", t).put("h", h).put("f", f)) }
         prefs.edit().putString("ukho_cache", a.toString()).apply()
-        return merged
+        return (old.map { TidePoint(it.getLong("t"), it.getDouble("h")) } + fresh).sortedBy { it.t }
     }
 
     /** WorldTides costs credits: reuse a fetch for 12 hours. */
@@ -259,7 +271,7 @@ class TidesViewModel(app: Application) : AndroidViewModel(app) {
             withContext(Dispatchers.IO) {
                 cObs = mergeObs(emptyList())
                 cWx = mergeWeather(emptyMap())
-                cEvents = if (src == "ukho" && ukhoKey.isNotBlank()) loadPoints("ukho_cache").takeIf { it.isNotEmpty() } else null
+                cEvents = if (src == "ukho" && ukhoKey.isNotBlank()) loadUkhoCache().takeIf { it.isNotEmpty() } else null
                 cWt = if (src == "worldtides" && worldTidesKey.isNotBlank()) loadPoints("wt_cache").takeIf { it.isNotEmpty() } else null
             }
             msgs.clear()
@@ -426,6 +438,9 @@ fun TidesScreen(vm: TidesViewModel = viewModel()) {
                 Text("Heights in metres above Poole chart datum (gauge AOD + 1.32 m). Times are UK local. " +
                     "The grey line and dots mark the time chosen on the slider.",
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(8.dp))
+                Text(if (s.thirdLabel == "WorldTides") EA_CREDIT else "$EA_CREDIT $UKHO_CREDIT.",
+                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
         confirmButton = { TextButton(onClick = { showKey = false }) { Text("Close") } })
@@ -455,7 +470,10 @@ fun NowWeather(w: Weather, onClick: () -> Unit) {
         Text("Pressure ", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text("%.0f hPa".format(w.mslpHpa), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.weight(1f))
-        Text("Bournemouth, now ›", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(horizontalAlignment = Alignment.End) {
+            Text("Bournemouth, now ›", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OpenMeteoCredit()
+        }
     }
 }
 
@@ -545,8 +563,9 @@ fun WeatherHistory(wx: Map<Long, Weather>) {
             drawLine(nowC, Offset(x(now), 0f), Offset(x(now), size.height - axis), 2f,
                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)))
         }
-        Text("Last ${DAYS_BACK} days and next 2 days (Open-Meteo, Bournemouth Airport). Times UK local.",
+        Text("Last ${DAYS_BACK} days and next 2 days (Bournemouth Airport). Times UK local.",
             fontSize = 12.sp, color = text)
+        OpenMeteoCredit()
     }
 }
 
@@ -780,6 +799,8 @@ const val CONTACT_EMAIL = "pooletideapp@trayfoot.co.uk"
 /** About page: what the app shows, where the data comes from, contact and disclaimer. */
 @Composable
 fun AboutDialog(onClose: () -> Unit) {
+    var showCredits by remember { mutableStateOf(false) }
+    if (showCredits) { AttributionsDialog { showCredits = false }; return }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val version = remember {
         runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: ""
@@ -814,11 +835,75 @@ fun AboutDialog(onClose: () -> Unit) {
                     "as is, without warranty, and the authors accept no liability for any loss or damage arising from its use.",
                     fontSize = 13.sp)
                 Spacer(Modifier.height(12.dp))
-                Text("Data: Environment Agency flood-monitoring API (Open Government Licence), Open-Meteo, " +
-                    "UK Hydrographic Office (ADMIRALTY), WorldTides.", fontSize = 12.sp, color = muted)
+                Text("Data: Environment Agency, Open-Meteo, UK Hydrographic Office (ADMIRALTY), WorldTides and NOAA.",
+                    fontSize = 12.sp, color = muted)
+                Text("Data sources and credits ›", fontSize = 14.sp, color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.clickable { showCredits = true }.padding(vertical = 6.dp))
+                Text("WorldTides copyright notices ›", fontSize = 14.sp, color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.clickable { openUrl(ctx, "https://www.worldtides.info/copyright") }.padding(vertical = 6.dp))
             }
         },
         confirmButton = { TextButton(onClick = onClose) { Text("OK") } })
+}
+
+fun openUrl(ctx: Context, url: String) {
+    runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+}
+
+/** Credit line Open-Meteo's CC BY 4.0 terms ask for next to any Open-Meteo data. */
+@Composable
+fun OpenMeteoCredit() {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    Text("Weather data by Open-Meteo.com", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.clickable { openUrl(ctx, "https://open-meteo.com/") })
+}
+
+/** Exact acknowledgement the ADMIRALTY API terms (clause 2.3) require. */
+const val UKHO_CREDIT = "Contains ADMIRALTY® data: © Crown copyright and database right"
+const val EA_CREDIT = "This uses Environment Agency flood and river level data from the real-time data API (Beta)."
+
+/** Attributions: the credit and licence each data source asks for, with links. */
+@Composable
+fun AttributionsDialog(onClose: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val link = MaterialTheme.colorScheme.primary
+    @Composable fun Head(t: String) { Spacer(Modifier.height(12.dp)); Text(t, fontWeight = FontWeight.Bold, fontSize = 14.sp) }
+    @Composable fun Body(t: String) = Text(t, fontSize = 13.sp)
+    @Composable fun Link(t: String, url: String) = Text(t, fontSize = 13.sp, color = link,
+        modifier = Modifier.clickable { openUrl(ctx, url) }.padding(vertical = 3.dp))
+    AlertDialog(onDismissRequest = onClose,
+        title = { Text("Data sources and credits") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("Environment Agency", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Body("Poole Quay gauge (station 44232). $EA_CREDIT Contains public sector information licensed under the Open Government Licence v3.0. The model was also fitted to Environment Agency gauge records.")
+                Link("Open Government Licence v3.0", "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/")
+                Link("EA real-time flood-monitoring API", "https://environment.data.gov.uk/flood-monitoring/doc/reference")
+
+                Head("UK Hydrographic Office (ADMIRALTY)")
+                Body("$UKHO_CREDIT. UKHO high and low waters come from the ADMIRALTY UK Tidal API using your own key, and are kept on this phone for no more than 24 hours. The ADMIRALTY tide-table option uses harmonic constants for Poole Harbour (36A) from the ADMIRALTY Tide Tables.")
+                Link("ADMIRALTY Developer Portal", "https://developer.admiralty.co.uk")
+
+                Head("Open-Meteo")
+                Body("Weather data by Open-Meteo.com, licensed under CC BY 4.0. Forecasts include data from national weather services, including the UK Met Office (CC BY-SA 4.0), DWD and ECMWF (CC BY 4.0).")
+                Link("open-meteo.com", "https://open-meteo.com/")
+                Link("Open-Meteo licence and data sources", "https://open-meteo.com/en/licence")
+                Link("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/")
+
+                Head("WorldTides")
+                Body("WorldTides predictions use your own key. Tidal predictions are covered by various copyrights.")
+                Link("WorldTides copyright notices", "https://www.worldtides.info/copyright")
+
+                Head("NOAA NCEI")
+                Body("The surge model was fitted to Bournemouth Airport observations from: Menne, M. J. et al. (2023). Global Historical Climatology Network-Hourly (GHCNh), station UKI0000EGHH. NOAA National Centers for Environmental Information. doi:10.25921/jp3d-3v19.")
+                Link("GHCNh at NOAA NCEI", "https://doi.org/10.25921/jp3d-3v19")
+
+                Head("Software")
+                Body("Tidal harmonics fitted with UTide (Codiga 2011; Python port, MIT licence).")
+                Link("UTide on GitHub", "https://github.com/wesleybowman/UTide")
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text("Back") } })
 }
 
 /** Step-by-step instructions for getting the UKHO and WorldTides keys, with links. */
