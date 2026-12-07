@@ -22,7 +22,8 @@ import kotlin.concurrent.thread
 
 /**
  * Home-screen widget: the height at Poole Quay now (rising or falling), the next high and
- * low waters, and a small curve from 6 hours ago to 18 hours ahead with depth lines every 0.5 m.
+ * low waters, and a small curve from 6 hours ago to 42 hours ahead (today and tomorrow) with
+ * depth lines every 0.5 m.
  *
  * Everything is worked out on the phone from the Poole Tides model (our harmonics plus the
  * saved Bournemouth weather), so it works offline. The latest gauge reading is used for
@@ -50,6 +51,7 @@ class TideWidget : AppWidgetProvider() {
     companion object {
         private val LONDON = ZoneId.of("Europe/London")
         private val HM = DateTimeFormatter.ofPattern("HH:mm")
+        private val DAY = DateTimeFormatter.ofPattern("EEE")
         private const val OBS = 0xFF66BB6A.toInt()
         private const val MODEL = 0xFF64B5F6.toInt()
         private const val GRID = 0xFF2A3A47.toInt()
@@ -101,8 +103,8 @@ class TideWidget : AppWidgetProvider() {
             val now = Instant.now().epochSecond
             val wx = Store.loadWeather(prefs)
             val obs = Store.loadObs(prefs).filter { it.t >= now - 8 * 3600 }
-            val model = Curves.model(astro, surge, wx, now - 36 * 3600, now + 54 * 3600)
-            val events = Curves.turningPoints(model, now, now + 30 * 3600)
+            val model = Curves.model(astro, surge, wx, now - 36 * 3600, now + 60 * 3600)
+            val events = Curves.turningPoints(model, now, now + 48 * 3600)
             for (id in ids) mgr.updateAppWidget(id, views(ctx, mgr, id, now, obs, model, events))
         }
 
@@ -144,12 +146,12 @@ class TideWidget : AppWidgetProvider() {
             return v
         }
 
-        /** Curve from 6 h ago to 18 h ahead: model in blue, gauge in green, a line at now. */
+        /** Curve from 6 h ago to 42 h ahead: model in blue, gauge in green, a line at now, day names at midnight. */
         private fun chart(w: Int, h: Int, density: Float, now: Long, obs: List<TidePoint>,
                           model: List<TidePoint>, events: List<Pair<TidePoint, Boolean>>): Bitmap {
             val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             val c = Canvas(bmp)
-            val from = now - 6 * 3600; val to = now + 18 * 3600
+            val from = now - 6 * 3600; val to = now + 42 * 3600
             val m = model.filter { it.t in from..to }
             val o = obs.filter { it.t in from..to }
             if (m.isEmpty()) return bmp
@@ -182,9 +184,11 @@ class TideWidget : AppWidgetProvider() {
             while (t < to) {
                 val z = Instant.ofEpochSecond(t).atZone(LONDON)
                 if (z.hour % 6 == 0) {
-                    p.color = GRID; p.strokeWidth = density
+                    // midnight gets a brighter line and the day's name
+                    p.color = if (z.hour == 0) DIM else GRID; p.strokeWidth = density
                     c.drawLine(x(t), top, x(t), bottom, p)
-                    p.color = DIM; c.drawText("%02d".format(z.hour), x(t), h - 2 * density, p)
+                    p.color = DIM
+                    c.drawText(if (z.hour == 0) z.format(DAY) else "%02d".format(z.hour), x(t), h - 2 * density, p)
                 }
                 t += 3600
             }
@@ -210,9 +214,14 @@ class TideWidget : AppWidgetProvider() {
 
             // high and low water dots with their times
             p.textSize = 10 * density
+            // over two days the two peaks of a double high water sit close: label only one if they would overlap
+            val lastEnd = mutableMapOf(true to -1e9f, false to -1e9f)
             for ((e, high) in events) {
                 if (e.t !in from..to) continue
                 p.color = MODEL; c.drawCircle(x(e.t), y(e.h), 3 * density, p)
+                val half = p.measureText("00:00") / 2 + 2 * density
+                if (x(e.t) - half < lastEnd.getValue(high)) continue
+                lastEnd[high] = x(e.t) + half
                 p.color = TEXT
                 p.textAlign = when { x(e.t) < 20 * density -> Paint.Align.LEFT; x(e.t) > w - 20 * density -> Paint.Align.RIGHT; else -> Paint.Align.CENTER }
                 val ty = if (high) y(e.h) - 5 * density else y(e.h) + 13 * density

@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name">Poole Tides</string>
     <string name="widget_title">Poole Quay</string>
-    <string name="widget_chart">Tide curve for the next 18 hours</string>
+    <string name="widget_chart">Tide curve for the next two days</string>
     <string name="widget_description">Height now, next high and low waters, and the tide curve</string>
 </resources>
