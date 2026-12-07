@@ -31,14 +31,14 @@ object PooleGauge {
     private const val MEASURE =
         "https://environment.data.gov.uk/flood-monitoring/id/measures/44232-level-1-i-15_min-mAOD/readings"
 
-    fun fetch(sinceEpoch: Long): List<TidePoint> {
+    fun fetch(sinceEpoch: Long, readTimeoutMs: Int = 30000): List<TidePoint> {
         val since = Instant.ofEpochSecond(sinceEpoch).toString()
         // the EA API is sometimes slow to answer: allow 30 s, and try again only if it
         // connected but was slow (not when there is no connection at all)
         val url = "$MEASURE?since=$since&_sorted&_limit=5000"
-        val body = try { get(url, readTimeoutMs = 30000) } catch (e: java.net.SocketTimeoutException) {
+        val body = try { get(url, readTimeoutMs = readTimeoutMs) } catch (e: java.net.SocketTimeoutException) {
             if (e.message?.contains("connect", ignoreCase = true) == true) throw e
-            get(url, readTimeoutMs = 30000)
+            get(url, readTimeoutMs = readTimeoutMs)
         }
         val items = JSONObject(body).getJSONArray("items")
         return (0 until items.length()).mapNotNull {

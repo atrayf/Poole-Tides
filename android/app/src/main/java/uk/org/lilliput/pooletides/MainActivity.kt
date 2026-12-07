@@ -150,37 +150,8 @@ class TidesViewModel(app: Application) : AndroidViewModel(app) {
         return pts
     }
 
-    /** Last good gauge readings, shown if the EA service is slow or down. */
-    /** Merge fresh gauge readings into the saved ones, keep the last two weeks, and save. */
-    private fun mergeObs(fresh: List<TidePoint>): List<TidePoint> {
-        val cutoff = Instant.now().epochSecond - DAYS_BACK * 86400
-        val merged = (loadObs() + fresh).associateBy { it.t }.values.filter { it.t >= cutoff }.sortedBy { it.t }
-        val a = org.json.JSONArray(); merged.forEach { a.put(org.json.JSONObject().put("t", it.t).put("h", it.h)) }
-        prefs.edit().putString("obs_cache", a.toString()).apply()
-        return merged
-    }
-
-    /** Same for Bournemouth weather: past hours are kept, forecast hours replaced by the newest fetch. */
-    private fun mergeWeather(fresh: Map<Long, Weather>): Map<Long, Weather> {
-        val cutoff = Instant.now().epochSecond - DAYS_BACK * 86400
-        val old = runCatching {
-            val a = org.json.JSONArray(prefs.getString("wx_cache", "[]"))
-            (0 until a.length()).map { val o = a.getJSONObject(it)
-                Weather(o.getLong("t"), o.getDouble("p"), o.getDouble("s"), o.getDouble("d")) }
-        }.getOrDefault(emptyList()).associateBy { it.t }
-        val merged = (old + fresh).filterKeys { it >= cutoff }
-        val a = org.json.JSONArray()
-        merged.values.sortedBy { it.t }.forEach {
-            a.put(org.json.JSONObject().put("t", it.t).put("p", it.mslpHpa).put("s", it.windMs).put("d", it.windFromDeg))
-        }
-        prefs.edit().putString("wx_cache", a.toString()).apply()
-        return merged
-    }
-
-    private fun loadObs(): List<TidePoint> = runCatching {
-        val a = org.json.JSONArray(prefs.getString("obs_cache", "[]"))
-        (0 until a.length()).map { val o = a.getJSONObject(it); TidePoint(o.getLong("t"), o.getDouble("h")) }
-    }.getOrDefault(emptyList())
+    private fun mergeObs(fresh: List<TidePoint>) = Store.mergeObs(prefs, fresh)
+    private fun mergeWeather(fresh: Map<Long, Weather>) = Store.mergeWeather(prefs, fresh)
 
     fun goToday() { state = state.copy(dayOffset = 0) }
 
@@ -332,6 +303,8 @@ class TidesViewModel(app: Application) : AndroidViewModel(app) {
             )
             jobs.forEach { it.join() }
             publish(loading = false)
+            // the home-screen widget reads the same saved data: redraw it with the fresh readings
+            TideWidget.updateAll(getApplication())
         }
     }
 
@@ -463,15 +436,19 @@ private val COMPASS = listOf("N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "
 fun NowWeather(w: Weather, onClick: () -> Unit) {
     val kn = w.windMs * 1.943844
     val dir = COMPASS[(((w.windFromDeg % 360) + 360) % 360 / 22.5 + 0.5).toInt() % 16]
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("Wind ", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text("%s %.0f kn".format(dir, kn), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.width(20.dp))
-        Text("Pressure ", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text("%.0f hPa".format(w.mslpHpa), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.weight(1f))
-        Column(horizontalAlignment = Alignment.End) {
-            Text("Bournemouth, now ›", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Column(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+        Row(Modifier.fillMaxWidth().clickable(onClick = onClick), verticalAlignment = Alignment.CenterVertically) {
+            Text("Wind ", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("%s %.0f kn".format(dir, kn), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.width(20.dp))
+            Text("Pressure ", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("%.0f hPa".format(w.mslpHpa), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        }
+        // second line, full width, so neither text is squeezed into a narrow column
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Bournemouth, now ›", fontSize = 12.sp, lineHeight = 14.sp, maxLines = 1,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.clickable(onClick = onClick))
+            Spacer(Modifier.weight(1f))
             OpenMeteoCredit()
         }
     }
@@ -854,7 +831,8 @@ fun openUrl(ctx: Context, url: String) {
 @Composable
 fun OpenMeteoCredit() {
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    Text("Weather data by Open-Meteo.com", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary,
+    Text("Weather data by Open-Meteo.com", fontSize = 11.sp, lineHeight = 13.sp, maxLines = 1,
+        color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.clickable { openUrl(ctx, "https://open-meteo.com/") })
 }
 
