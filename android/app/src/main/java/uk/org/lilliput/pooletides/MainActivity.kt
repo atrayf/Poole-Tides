@@ -320,7 +320,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             MaterialTheme(colorScheme = PooleDark) {
-                Surface(Modifier.fillMaxSize()) { TidesScreen() }
+                Surface(Modifier.fillMaxSize()) {
+                    var flow by remember { mutableStateOf(false) }
+                    if (flow) TidalFlowScreen(onBack = { flow = false }) else TidesScreen(onFlow = { flow = true })
+                }
             }
         }
     }
@@ -328,7 +331,7 @@ class MainActivity : ComponentActivity() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TidesScreen(vm: TidesViewModel = viewModel()) {
+fun TidesScreen(vm: TidesViewModel = viewModel(), onFlow: () -> Unit = {}) {
     val s = vm.state
     var showSettings by remember { mutableStateOf(false) }
     var showTable by remember { mutableStateOf(false) }
@@ -346,6 +349,7 @@ fun TidesScreen(vm: TidesViewModel = viewModel()) {
 
     Scaffold(topBar = {
         TopAppBar(title = { Text("Poole Tides") }, actions = {
+            TextButton(onClick = onFlow) { Text("Flow") }
             TextButton(onClick = { vm.refresh() }) { Text("Refresh") }
             TextButton(onClick = { showSettings = true }) { Text("Settings") }
             TextButton(onClick = { showAbout = true }) { Text("About") }
@@ -871,6 +875,15 @@ fun AttributionsDialog(onClose: () -> Unit) {
                 Head("WorldTides")
                 Body("WorldTides predictions use your own key. Tidal predictions are covered by various copyrights.")
                 Link("WorldTides copyright notices", "https://www.worldtides.info/copyright")
+
+                Head("Copernicus Marine Service")
+                Body("$COPERNICUS_CREDIT The tidal flow map uses tidal harmonics fitted to the model's hourly surface currents, under the Copernicus Marine Service licence.")
+                Link("NW European Shelf analysis and forecast", "https://doi.org/10.48670/moi-00054")
+                Link("Copernicus Marine licence", "https://marine.copernicus.eu/user-corner/service-commitments-and-licence")
+
+                Head("Natural Earth")
+                Body("Coastline on the tidal flow map: Natural Earth 10 m land, public domain.")
+                Link("naturalearthdata.com", "https://www.naturalearthdata.com/")
 
                 Head("NOAA NCEI")
                 Body("The surge model was fitted to Bournemouth Airport observations from: Menne, M. J. et al. (2023). Global Historical Climatology Network-Hourly (GHCNh), station UKI0000EGHH. NOAA National Centers for Environmental Information. doi:10.25921/jp3d-3v19.")
