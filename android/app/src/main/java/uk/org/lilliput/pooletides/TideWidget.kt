@@ -22,7 +22,7 @@ import kotlin.concurrent.thread
 
 /**
  * Home-screen widget: the height at Poole Quay now (rising or falling), the next high and
- * low waters, and a small curve from 6 hours ago to 18 hours ahead.
+ * low waters, and a small curve from 6 hours ago to 18 hours ahead with depth lines every 0.5 m.
  *
  * Everything is worked out on the phone from the Poole Tides model (our harmonics plus the
  * saved Bournemouth weather), so it works offline. The latest gauge reading is used for
@@ -159,9 +159,25 @@ class TideWidget : AppWidgetProvider() {
             fun x(t: Long) = w * (t - from).toFloat() / (to - from)
             fun y(v: Double) = (bottom - (bottom - top) * (v - lo) / (hi - lo)).toFloat()
             val p = Paint(Paint.ANTI_ALIAS_FLAG)
+            p.textSize = 10 * density
+
+            // depth lines every 0.5 m, labelled down the left edge (every 1 m if the chart is short)
+            val labelEvery = if ((bottom - top) / (hi / 0.5) >= 12 * density) 1 else 2
+            p.textAlign = Paint.Align.LEFT
+            var k = 1
+            while (k * 0.5 <= hi) {
+                val yy = y(k * 0.5)
+                if (yy >= top) {
+                    p.color = GRID; p.strokeWidth = density
+                    c.drawLine(0f, yy, w.toFloat(), yy, p)
+                    if (k % labelEvery == 0) { p.color = DIM; c.drawText("%.1f".format(k * 0.5), 2 * density, yy - 2 * density, p) }
+                }
+                k++
+            }
+            p.color = GRID; c.drawLine(0f, y(0.0), w.toFloat(), y(0.0), p)
 
             // hour ticks every 6 h along the bottom, labelled in UK time
-            p.textSize = 10 * density; p.color = DIM; p.textAlign = Paint.Align.CENTER
+            p.textAlign = Paint.Align.CENTER
             var t = (from / 3600 + 1) * 3600
             while (t < to) {
                 val z = Instant.ofEpochSecond(t).atZone(LONDON)

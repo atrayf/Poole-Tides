@@ -436,15 +436,19 @@ private val COMPASS = listOf("N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "
 fun NowWeather(w: Weather, onClick: () -> Unit) {
     val kn = w.windMs * 1.943844
     val dir = COMPASS[(((w.windFromDeg % 360) + 360) % 360 / 22.5 + 0.5).toInt() % 16]
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("Wind ", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text("%s %.0f kn".format(dir, kn), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.width(20.dp))
-        Text("Pressure ", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text("%.0f hPa".format(w.mslpHpa), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.weight(1f))
-        Column(horizontalAlignment = Alignment.End) {
-            Text("Bournemouth, now ›", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Column(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+        Row(Modifier.fillMaxWidth().clickable(onClick = onClick), verticalAlignment = Alignment.CenterVertically) {
+            Text("Wind ", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("%s %.0f kn".format(dir, kn), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.width(20.dp))
+            Text("Pressure ", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("%.0f hPa".format(w.mslpHpa), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        }
+        // second line, full width, so neither text is squeezed into a narrow column
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Bournemouth, now ›", fontSize = 12.sp, lineHeight = 14.sp, maxLines = 1,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.clickable(onClick = onClick))
+            Spacer(Modifier.weight(1f))
             OpenMeteoCredit()
         }
     }
@@ -827,7 +831,8 @@ fun openUrl(ctx: Context, url: String) {
 @Composable
 fun OpenMeteoCredit() {
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    Text("Weather data by Open-Meteo.com", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary,
+    Text("Weather data by Open-Meteo.com", fontSize = 11.sp, lineHeight = 13.sp, maxLines = 1,
+        color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.clickable { openUrl(ctx, "https://open-meteo.com/") })
 }
 
