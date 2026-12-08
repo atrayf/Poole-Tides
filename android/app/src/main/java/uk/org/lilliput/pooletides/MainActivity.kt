@@ -881,6 +881,11 @@ fun AttributionsDialog(onClose: () -> Unit) {
                 Link("NW European Shelf analysis and forecast", "https://doi.org/10.48670/moi-00054")
                 Link("Copernicus Marine licence", "https://marine.copernicus.eu/user-corner/service-commitments-and-licence")
 
+                Head("OpenStreetMap and OpenSeaMap")
+                Body("The chart behind the tidal flow map: map data © OpenStreetMap contributors, available under the Open Database Licence; seamarks from OpenSeaMap (CC BY-SA). Tiles are fetched only for the area on screen and kept on the phone for a week.")
+                Link("OpenStreetMap copyright", "https://www.openstreetmap.org/copyright")
+                Link("OpenSeaMap", "https://www.openseamap.org")
+
                 Head("Natural Earth")
                 Body("Coastline on the tidal flow map: Natural Earth 10 m land, public domain.")
                 Link("naturalearthdata.com", "https://www.naturalearthdata.com/")

@@ -13,7 +13,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -46,6 +53,7 @@ private const val KN = 1.943844 // knots per m/s
 private val SEA = Color(0xFF0E2233)
 private val LAND = Color(0xFF3A3F36)
 private val SHORE = Color(0xFF8A9080)
+private val OUTLINE = Color(0xCC000000)
 
 const val COPERNICUS_CREDIT = "Tidal streams generated using E.U. Copernicus Marine Service Information " +
     "(NW European Shelf model, doi:10.48670/moi-00054)."
@@ -84,6 +92,9 @@ fun TidalFlowScreen(onBack: () -> Unit) {
     var coast by remember { mutableStateOf<Coastline?>(null) }
     var astro by remember { mutableStateOf<AstroTable?>(null) }
     var loadError by remember { mutableStateOf<String?>(null) }
+    val tiles = remember { MapTiles(ctx.applicationContext) }
+    val prefs = remember { Store.prefs(ctx) }
+    var chart by remember { mutableStateOf(prefs.getBoolean("flow_chart", true)) }
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) {
             coast = runCatching { Coastline(ctx.assets.open("coast.bin").readBytes()) }.getOrNull()
@@ -164,9 +175,8 @@ fun TidalFlowScreen(onBack: () -> Unit) {
             Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = { dayOffset-- }, enabled = dayOffset > -14) { Text("◀") }
                 Column(Modifier.weight(1f)) {
-                    Text(Instant.ofEpochSecond(t).atZone(ZONE).format(DateTimeFormatter.ofPattern("EEE d MMM  HH:mm")),
+                    Text(Instant.ofEpochSecond(t).atZone(ZONE).format(DateTimeFormatter.ofPattern("EEE d MMM")),
                         fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
-                    Text(refText, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 TextButton(onClick = { dayOffset++ }, enabled = dayOffset < 30) { Text("▶") }
             }
@@ -212,6 +222,10 @@ fun TidalFlowScreen(onBack: () -> Unit) {
                             drawPath(p, SHORE, style = Stroke(width = (1.0 / k).toFloat()))
                         }
                     }
+                    if (chart) {
+                        tiles.version.intValue  // redraw when a tile arrives
+                        drawTiles(tiles, cx, cy, k, w, h, density.density)
+                    }
                     val st = streams ?: return@Canvas
                     // view bounds in degrees
                     val west = lonOf(cx - w / 2 / k); val east = lonOf(cx + w / 2 / k)
@@ -248,13 +262,16 @@ fun TidalFlowScreen(onBack: () -> Unit) {
                                         val ang = atan2(vel.second, vel.first)
                                         val dx = (kotlin.math.cos(ang) * len).toFloat(); val dy = (-kotlin.math.sin(ang) * len).toFloat()
                                         val x0 = sx(lon) - dx / 2; val y0 = sy(lat) - dy / 2
-                                        val col = speedColor(sp)
-                                        drawLine(col, Offset(x0, y0), Offset(x0 + dx, y0 + dy), stroke)
                                         val hl = min(len * 0.4f, minSpacing * 0.3f)
-                                        for (s in listOf(2.6, -2.6)) {
+                                        val tip = Offset(x0 + dx, y0 + dy)
+                                        val heads = listOf(2.6, -2.6).map { s ->
                                             val a2 = ang + s
-                                            drawLine(col, Offset(x0 + dx, y0 + dy),
-                                                Offset(x0 + dx + (kotlin.math.cos(a2) * hl).toFloat(), y0 + dy - (kotlin.math.sin(a2) * hl).toFloat()), stroke)
+                                            Offset(tip.x + (kotlin.math.cos(a2) * hl).toFloat(), tip.y - (kotlin.math.sin(a2) * hl).toFloat())
+                                        }
+                                        // dark outline first, so arrows show on the light chart too
+                                        for ((col, wid) in listOf(OUTLINE to stroke * 2.4f, speedColor(sp) to stroke)) {
+                                            drawLine(col, Offset(x0, y0), tip, wid, cap = StrokeCap.Round)
+                                            for (hd in heads) drawLine(col, tip, hd, wid, cap = StrokeCap.Round)
                                         }
                                     }
                                 }
@@ -268,12 +285,27 @@ fun TidalFlowScreen(onBack: () -> Unit) {
                     }
                 }
                 Column(Modifier.align(Alignment.TopEnd).padding(6.dp)) {
+                    OutlinedButton(onClick = { chart = !chart; prefs.edit().putBoolean("flow_chart", chart).apply() },
+                        contentPadding = PaddingValues(horizontal = 10.dp),
+                        modifier = Modifier.height(34.dp).padding(bottom = 4.dp)) { Text(if (chart) "Plain" else "Chart", fontSize = 12.sp) }
                     for ((name, v) in PRESETS) {
                         OutlinedButton(onClick = { go(v) }, contentPadding = PaddingValues(horizontal = 10.dp),
                             modifier = Modifier.height(34.dp).padding(bottom = 4.dp)) { Text(name, fontSize = 12.sp) }
                     }
                 }
                 SpeedKey(Modifier.align(Alignment.BottomStart).padding(6.dp))
+                Column(Modifier.align(Alignment.TopStart).padding(6.dp)
+                    .background(Color(0xCC0E2233), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 4.dp)) {
+                    Text(Instant.ofEpochSecond(t).atZone(ZONE).format(DateTimeFormatter.ofPattern("HH:mm")),
+                        fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    Text(Instant.ofEpochSecond(t).atZone(ZONE).format(DateTimeFormatter.ofPattern("EEE d MMM")),
+                        fontSize = 12.sp, color = Color.White)
+                    if (refText.isNotEmpty()) Text(refText, fontSize = 12.sp, color = Color.White)
+                }
+                if (chart) Text("© OpenStreetMap contributors · OpenSeaMap", fontSize = 10.sp, color = Color.Black,
+                    modifier = Modifier.align(Alignment.BottomEnd).background(Color(0xCCFFFFFF))
+                        .clickable { openUrl(ctx, "https://www.openstreetmap.org/copyright") }
+                        .padding(horizontal = 4.dp, vertical = 2.dp))
                 loadError?.let {
                     Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.align(Alignment.Center).padding(24.dp))
                 }
@@ -305,7 +337,7 @@ fun TidalFlowScreen(onBack: () -> Unit) {
                 Text("Model prediction, not for navigation.", fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
             }
-            Text("$COPERNICUS_CREDIT Coastline: Natural Earth.", fontSize = 10.sp, lineHeight = 12.sp,
+            Text("$COPERNICUS_CREDIT " + (if (chart) "Map © OpenStreetMap contributors, seamarks OpenSeaMap (CC BY-SA)." else "Coastline: Natural Earth."), fontSize = 10.sp, lineHeight = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         }
     }
@@ -322,5 +354,41 @@ private fun SpeedKey(modifier: Modifier) {
             }
         }
         Text("knots", fontSize = 10.sp, color = Color.White)
+    }
+}
+
+/**
+ * OSM tiles with the OpenSeaMap seamarks on top. The tile zoom keeps map text about
+ * its intended size; a tile not loaded yet is stood in for by a cut of its parent.
+ */
+private fun DrawScope.drawTiles(tiles: MapTiles, cx: Double, cy: Double, k: Double, w: Float, h: Float, density: Float) {
+    val tilePx = 256.0 * density.coerceIn(1f, 2f)
+    val z = kotlin.math.round(kotlin.math.log2(k * 2 * PI / tilePx)).toInt().coerceIn(2, 18)
+    val n = 1 shl z
+    val size = 2 * PI / n * k                        // tile size on screen
+    fun tx(x: Int) = ((x * 2 * PI / n - PI - cx) * k + w / 2)
+    fun ty(y: Int) = (-(PI - y * 2 * PI / n - cy) * k + h / 2)
+    val x0 = kotlin.math.floor((cx - w / 2 / k + PI) / (2 * PI) * n).toInt().coerceAtLeast(0)
+    val x1 = kotlin.math.floor((cx + w / 2 / k + PI) / (2 * PI) * n).toInt().coerceAtMost(n - 1)
+    val y0 = kotlin.math.floor((PI - (cy + h / 2 / k)) / (2 * PI) * n).toInt().coerceAtLeast(0)
+    val y1 = kotlin.math.floor((PI - (cy - h / 2 / k)) / (2 * PI) * n).toInt().coerceAtMost(n - 1)
+    val sz = kotlin.math.ceil(size).toInt() + 1
+    for (layer in MapTiles.Layer.entries) {
+        if (layer == MapTiles.Layer.SEAMARK && z < 9) continue      // seamarks are clutter further out
+        for (y in y0..y1) for (x in x0..x1) {
+            val dst = IntOffset(tx(x).toInt(), ty(y).toInt())
+            val img = tiles.get(layer, z, x, y)
+            if (img != null) { drawImage(img, dstOffset = dst, dstSize = IntSize(sz, sz)); continue }
+            if (layer == MapTiles.Layer.SEAMARK) continue
+            // stand-in: the part of a loaded parent tile covering this one
+            for (up in 1..4) {
+                val pz = z - up; if (pz < 0) break
+                val p = tiles.peek(layer, pz, x shr up, y shr up) ?: continue
+                val part = 256 shr up
+                drawImage(p, srcOffset = IntOffset((x and ((1 shl up) - 1)) * part, (y and ((1 shl up) - 1)) * part),
+                    srcSize = IntSize(part, part), dstOffset = dst, dstSize = IntSize(sz, sz))
+                break
+            }
+        }
     }
 }
