@@ -54,6 +54,7 @@ private val SEA = Color(0xFF0E2233)
 private val LAND = Color(0xFF3A3F36)
 private val SHORE = Color(0xFF8A9080)
 private val OUTLINE = Color(0xCC000000)
+private val HOUR_RED = Color(0xFFD32F2F)
 
 const val COPERNICUS_CREDIT = "Tidal streams generated using E.U. Copernicus Marine Service Information " +
     "(NW European Shelf model, doi:10.48670/moi-00054)."
@@ -319,12 +320,12 @@ fun TidalFlowScreen(onBack: () -> Unit) {
             } ?: "Tap the sea for the speed and direction there."
             Text(readout, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { minute = ((minute / 60f).toInt() - (if (minute % 60f == 0f) 1 else 0)) * 60f
-                    if (minute < 0) { minute += 1440f; dayOffset-- } }) { Text("−1h") }
+                Button(onClick = { minute = ((minute / 60f).toInt() - (if (minute % 60f == 0f) 1 else 0)) * 60f
+                    if (minute < 0) { minute += 1440f; dayOffset-- } }, colors = ButtonDefaults.buttonColors(containerColor = HOUR_RED, contentColor = Color.White), contentPadding = PaddingValues(horizontal = 10.dp)) { Text("−1h", fontWeight = FontWeight.Bold) }
                 Slider(value = minute, onValueChange = { minute = it; playing = false }, valueRange = 0f..1435f,
                     modifier = Modifier.weight(1f))
-                TextButton(onClick = { minute = ((minute / 60f).toInt() + 1) * 60f
-                    if (minute >= 1440f) { minute -= 1440f; dayOffset++ } }) { Text("+1h") }
+                Button(onClick = { minute = ((minute / 60f).toInt() + 1) * 60f
+                    if (minute >= 1440f) { minute -= 1440f; dayOffset++ } }, colors = ButtonDefaults.buttonColors(containerColor = HOUR_RED, contentColor = Color.White), contentPadding = PaddingValues(horizontal = 10.dp)) { Text("+1h", fontWeight = FontWeight.Bold) }
             }
             Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Button(onClick = { playing = !playing }) { Text(if (playing) "Pause" else "Play") }
