@@ -1,0 +1,93 @@
+INFO - 2026-12-08T20:10:26Z - Selected dataset version: "202511"
+INFO - 2026-12-08T20:10:26Z - Selected dataset part: "default"
+<xarray.Dataset> Size: 11GB
+Dimensions:    (time: 1417, latitude: 963, longitude: 496)
+Coordinates:
+  * time       (time) datetime64[ns] 11kB 2026-10-07 ... 2026-12-05
+  * latitude   (latitude) float32 4kB 48.5 48.51 48.53 ... 61.47 61.49 61.5
+  * longitude  (longitude) float32 2kB -11.0 -10.97 -10.94 ... 3.939 3.97 4.0
+Data variables:
+    uo         (time, latitude, longitude) float64 5GB dask.array<chunksize=(100, 963, 496), meta=np.ndarray>
+    vo         (time, latitude, longitude) float64 5GB dask.array<chunksize=(100, 963, 496), meta=np.ndarray>
+Attributes: (12/14)
+    Conventions:               CF-1.7
+    contact:                   servicedesk.cmems@mercator-ocean.eu
+    creation_date:             2025-11-04T07:59:46Z
+    credit:                    E.U. Copernicus Marine Service Information (CM...
+    forcing_data_source:       UKMO Unified Model (MetUM) Atmospheric model C...
+    history:                   See source and creation_date attributes
+    ...                        ...
+    netcdf-version-id:         netCDF-4
+    product:                   NWSHELF_ANALYSISFORECAST_PHY_004_013
+    references:                http://marine.copernicus.eu/
+    source:                    PS-OS 47, AMM-FOAM 1.5 km (tidal) NEMO v3.6_WA...
+    title:                     hourly-instantaneous horizontal velocity (2D)
+    copernicusmarine_version:  2.5.2
+2026-10-07T23:00:00  24 hours
+2026-10-08T23:00:00  48 hours
+2026-10-09T23:00:00  72 hours
+2026-10-10T23:00:00  96 hours
+2026-10-11T23:00:00  120 hours
+2026-10-12T23:00:00  144 hours
+2026-10-13T23:00:00  168 hours
+2026-10-14T23:00:00  192 hours
+2026-10-15T23:00:00  216 hours
+2026-10-16T23:00:00  240 hours
+2026-10-17T23:00:00  264 hours
+2026-10-18T23:00:00  288 hours
+2026-10-19T23:00:00  312 hours
+2026-10-20T23:00:00  336 hours
+2026-10-21T23:00:00  360 hours
+2026-10-22T23:00:00  384 hours
+2026-10-23T23:00:00  408 hours
+2026-10-24T23:00:00  432 hours
+2026-10-25T23:00:00  456 hours
+2026-10-26T23:00:00  480 hours
+2026-10-27T23:00:00  504 hours
+2026-10-28T23:00:00  528 hours
+2026-10-29T23:00:00  552 hours
+2026-10-30T23:00:00  576 hours
+2026-10-31T23:00:00  600 hours
+2026-11-01T23:00:00  624 hours
+2026-11-02T23:00:00  648 hours
+2026-11-03T23:00:00  672 hours
+2026-11-04T23:00:00  696 hours
+2026-11-05T23:00:00  720 hours
+2026-11-06T23:00:00  744 hours
+2026-11-07T23:00:00  768 hours
+2026-11-08T23:00:00  792 hours
+2026-11-09T23:00:00  816 hours
+2026-11-10T23:00:00  840 hours
+2026-11-11T23:00:00  864 hours
+2026-11-12T23:00:00  888 hours
+2026-11-13T23:00:00  912 hours
+2026-11-14T23:00:00  936 hours
+2026-11-15T23:00:00  960 hours
+2026-11-16T23:00:00  984 hours
+2026-11-17T23:00:00  1008 hours
+2026-11-18T23:00:00  1032 hours
+2026-11-19T23:00:00  1056 hours
+2026-11-20T23:00:00  1080 hours
+2026-11-21T23:00:00  1104 hours
+2026-11-22T23:00:00  1128 hours
+2026-11-23T23:00:00  1152 hours
+2026-11-24T23:00:00  1176 hours
+2026-11-25T23:00:00  1200 hours
+2026-11-26T23:00:00  1224 hours
+2026-11-27T23:00:00  1248 hours
+2026-11-28T23:00:00  1272 hours
+2026-11-29T23:00:00  1296 hours
+2026-11-30T23:00:00  1320 hours
+2026-12-01T23:00:00  1344 hours
+2026-12-02T23:00:00  1368 hours
+2026-12-03T23:00:00  1392 hours
+2026-12-04T23:00:00  1416 hours
+2026-12-05T00:00:00  1417 hours
+level uk: 124 x 240, 21478 sea cells
+level channel: 148 x 78, 7382 sea cells
+level poole: 62 x 33, 1059 sea cells
+wrote android/app/src/main/assets/tidal_streams.bin, 3815052 bytes
+Poole entrance: max 0.47 m/s, residual sd u 0.033 v 0.035 m/s, explained 95.0%
+Needles Channel: max 0.87 m/s, residual sd u 0.062 v 0.040 m/s, explained 97.7%
+Portland Race: max 2.42 m/s, residual sd u 0.157 v 0.106 m/s, explained 97.7%
+Dover Strait: max 2.50 m/s, residual sd u 0.238 v 0.335 m/s, explained 82.1%
