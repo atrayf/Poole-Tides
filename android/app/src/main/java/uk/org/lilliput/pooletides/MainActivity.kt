@@ -781,7 +781,9 @@ const val CONTACT_EMAIL = "pooletideapp@trayfoot.co.uk"
 @Composable
 fun AboutDialog(onClose: () -> Unit) {
     var showCredits by remember { mutableStateOf(false) }
+    var showPrivacy by remember { mutableStateOf(false) }
     if (showCredits) { AttributionsDialog { showCredits = false }; return }
+    if (showPrivacy) { PrivacyDialog { showPrivacy = false }; return }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val version = remember {
         runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: ""
@@ -820,6 +822,8 @@ fun AboutDialog(onClose: () -> Unit) {
                     fontSize = 12.sp, color = muted)
                 Text("Data sources and credits ›", fontSize = 14.sp, color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.clickable { showCredits = true }.padding(vertical = 6.dp))
+                Text("Privacy policy ›", fontSize = 14.sp, color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.clickable { showPrivacy = true }.padding(vertical = 6.dp))
                 Text("WorldTides copyright notices ›", fontSize = 14.sp, color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.clickable { openUrl(ctx, "https://www.worldtides.info/copyright") }.padding(vertical = 6.dp))
             }
