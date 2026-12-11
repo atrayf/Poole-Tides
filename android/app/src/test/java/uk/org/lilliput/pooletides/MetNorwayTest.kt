@@ -23,5 +23,7 @@ class MetNorwayTest {
         assertEquals(225.1, f[0].windFromDeg, 1e-9)
         assertEquals(7.4, f[0].tempC!!, 1e-9)
         assertEquals(null, f[1].tempC)
+        assertEquals("rain", f[0].symbol)
+        assertEquals(null, f[1].symbol)
     }
 }

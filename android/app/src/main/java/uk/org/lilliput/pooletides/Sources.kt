@@ -154,7 +154,9 @@ fun redact(msg: String?, vararg keys: String): String {
 }
 
 /** One forecast time from MET Norway: wind (m/s, direction it blows from) and air temperature. */
-data class Forecast(val t: Long, val windMs: Double, val windFromDeg: Double, val tempC: Double?)
+data class Forecast(val t: Long, val windMs: Double, val windFromDeg: Double, val tempC: Double?,
+                    /** MET Norway symbol for the next hour (or 6 hours), e.g. "partlycloudy_night", "lightrain". */
+                    val symbol: String? = null)
 
 /**
  * MET Norway Locationforecast 2.0 (compact), free, no key, CC BY 4.0. Their terms ask for an
@@ -207,8 +209,12 @@ object MetNorway {
             val o = ts.getJSONObject(i)
             val d = o.getJSONObject("data").getJSONObject("instant").getJSONObject("details")
             if (!d.has("wind_speed") || !d.has("wind_from_direction")) return@mapNotNull null
+            val data = o.getJSONObject("data")
+            val sym = listOf("next_1_hours", "next_6_hours", "next_12_hours").firstNotNullOfOrNull { k ->
+                data.optJSONObject(k)?.optJSONObject("summary")?.optString("symbol_code")?.takeIf { it.isNotBlank() }
+            }
             Forecast(Instant.parse(o.getString("time")).epochSecond, d.getDouble("wind_speed"),
-                d.getDouble("wind_from_direction"), if (d.has("air_temperature")) d.getDouble("air_temperature") else null)
+                d.getDouble("wind_from_direction"), if (d.has("air_temperature")) d.getDouble("air_temperature") else null, sym)
         }
     }
 }

@@ -515,6 +515,7 @@ fun TidesScreen(vm: TidesViewModel = viewModel(), onFlow: () -> Unit = {}) {
             // The chart takes all the height left after the legend and notes
             // swipe left for the next day, right for the previous one
             var drag by remember { mutableStateOf(0f) }
+            WeatherIconBand(s.forecast, from, to, Modifier.fillMaxWidth().height(30.dp))
             TideChart(s, from, to, selT, Modifier.fillMaxWidth().weight(1f).pointerInput(Unit) {
                 val threshold = 60.dp.toPx()
                 detectHorizontalDragGestures(
@@ -1019,7 +1020,7 @@ fun OpenMeteoCredit() {
         modifier = Modifier.clickable { openUrl(ctx, "https://open-meteo.com/") })
 }
 
-const val METNO_CREDIT = "Weather forecast from the Norwegian Meteorological Institute (MET Norway), licensed under CC BY 4.0; shown as wind arrows, speeds in knots and air temperatures."
+const val METNO_CREDIT = "Weather forecast from the Norwegian Meteorological Institute (MET Norway), licensed under CC BY 4.0; shown as weather symbols, wind arrows, speeds in knots and air temperatures."
 /** Exact acknowledgement the ADMIRALTY API terms (clause 2.3) require. */
 const val UKHO_CREDIT = "Contains ADMIRALTY® data: © Crown copyright and database right"
 const val EA_CREDIT = "This uses Environment Agency flood and river level data from the real-time data API (Beta)."
