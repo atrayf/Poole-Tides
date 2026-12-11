@@ -961,7 +961,7 @@ fun openUrl(ctx: Context, url: String) {
 @Composable
 fun OpenMeteoCredit() {
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    Text("Weather data by Open-Meteo.com", fontSize = 11.sp, lineHeight = 13.sp, maxLines = 1,
+    Text("Live weather data by Open-Meteo.com", fontSize = 11.sp, lineHeight = 13.sp, maxLines = 1,
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.clickable { openUrl(ctx, "https://open-meteo.com/") })
 }
