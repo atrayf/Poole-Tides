@@ -506,7 +506,7 @@ fun TidesScreen(vm: TidesViewModel = viewModel(), onFlow: () -> Unit = {}) {
             Column {
                 val g = s.gauge
                 Legend(OBS_COLOR, "$place observed (EA gauge)", false)
-                Legend(MODEL_COLOR, if (g == null) "Poole Tides model (gauge harmonics + Bournemouth pressure/wind)"
+                Legend(MODEL_COLOR, if (g == null) "Poole model (gauge harmonics + Bournemouth pressure/wind)"
                     else "Prediction (harmonics fitted to a year of this gauge, no weather)", false)
                 Legend(UKHO_COLOR, if (s.thirdLabel == "ADMIRALTY") "ADMIRALTY tide tables, Poole Harbour (36A) constants, NP159 method"
                     else if (s.thirdLabel == "WorldTides") "WorldTides ${s.wtStation ?: "(global model)"}"
@@ -868,7 +868,7 @@ fun HighLowTable(s: UiState, from: Long, to: Long) {
     val third = thirdTurningPoints(s, from, to)
     Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
         HighLowColumn("Actual (gauge)", OBS_COLOR, actual, fmt, Modifier.weight(1f))
-        HighLowColumn(if (s.gauge == null) "Poole Tides model" else "Prediction", MODEL_COLOR, model, fmt, Modifier.weight(1f))
+        HighLowColumn(if (s.gauge == null) "Poole model" else "Prediction", MODEL_COLOR, model, fmt, Modifier.weight(1f))
         HighLowColumn(s.thirdLabel, UKHO_COLOR, third, fmt, Modifier.weight(1f))
     }
     Spacer(Modifier.height(8.dp))
@@ -902,7 +902,7 @@ fun AboutDialog(onClose: () -> Unit) {
     }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     AlertDialog(onDismissRequest = onClose,
-        title = { Text("About Poole Tides") },
+        title = { Text("About Actual Tides UK") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text("Version $version", fontSize = 12.sp, color = muted)
@@ -918,12 +918,12 @@ fun AboutDialog(onClose: () -> Unit) {
                         runCatching {
                             ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_SENDTO,
                                 android.net.Uri.parse("mailto:$CONTACT_EMAIL"))
-                                .putExtra(android.content.Intent.EXTRA_SUBJECT, "Poole Tides $version"))
+                                .putExtra(android.content.Intent.EXTRA_SUBJECT, "Actual Tides UK $version"))
                         }
                     }.padding(vertical = 4.dp))
                 Spacer(Modifier.height(12.dp))
                 Text("Disclaimer", fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                Text("Poole Tides is for general information only and must not be used for navigation. " +
+                Text("Actual Tides UK is for general information only and must not be used for navigation. " +
                     "Predictions are estimates and actual water levels can differ by tens of centimetres or more, " +
                     "especially in strong winds, storm surges or unusual pressure. Gauge readings and third-party data " +
                     "can be late, missing or wrong. Always check official sources, such as the ADMIRALTY tide tables, " +
@@ -1129,7 +1129,7 @@ fun GaugePicker(gauges: List<Gauge>, selected: String, favourites: Set<String>, 
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     var query by remember { mutableStateOf("") }
     var mapView by remember { mutableStateOf(false) }
-    val pooleDetail = "Full Poole Tides model with Bournemouth weather"
+    val pooleDetail = "Full Poole model with Bournemouth weather"
     fun detail(g: Gauge) = "Fit ±%.0f cm".format(g.rms * 100) +
         (if (g.datumApproximate) " · chart datum estimated" else "") +
         (if (g.dryingBelow != null) " · dries at low water" else "")

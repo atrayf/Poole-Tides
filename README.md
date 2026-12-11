@@ -1,4 +1,4 @@
-# Poole Tides
+# Actual Tides UK (formerly Poole Tides)
 
 Android app showing three tide curves for Poole Quay, in metres above Poole chart datum, UK local time:
 
