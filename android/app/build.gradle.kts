@@ -11,8 +11,8 @@ android {
         applicationId = "uk.org.lilliput.pooletides"
         minSdk = 26
         targetSdk = 35
-        versionCode = 42
-        versionName = "0.12.4"
+        versionCode = 43
+        versionName = "0.12.5"
     }
     // One fixed key for every build (cloud or PC, debug or release), so a new APK always
     // installs over the old one. The key is in the repo on purpose: this app is side-loaded,
