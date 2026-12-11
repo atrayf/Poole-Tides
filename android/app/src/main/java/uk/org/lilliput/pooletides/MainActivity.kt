@@ -522,7 +522,7 @@ fun TidesScreen(vm: TidesViewModel = viewModel(), onFlow: () -> Unit = {}) {
                     onDragEnd = { if (drag < -threshold) vm.shiftDay(1) else if (drag > threshold) vm.shiftDay(-1); drag = 0f },
                 ) { _, dx -> drag += dx }
             })
-            WindBand(s.forecast, from, to, Modifier.fillMaxWidth().height(58.dp))
+            WindBand(s.forecast, from, to, Modifier.fillMaxWidth().height(72.dp))
             SelectedReadout(s, selT)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Slider(value = selMin, onValueChange = { selMin = it }, valueRange = 0f..1430f, steps = 142,
@@ -1019,7 +1019,7 @@ fun OpenMeteoCredit() {
         modifier = Modifier.clickable { openUrl(ctx, "https://open-meteo.com/") })
 }
 
-const val METNO_CREDIT = "Weather forecast from the Norwegian Meteorological Institute (MET Norway), licensed under CC BY 4.0; shown as wind arrows and speeds in knots."
+const val METNO_CREDIT = "Weather forecast from the Norwegian Meteorological Institute (MET Norway), licensed under CC BY 4.0; shown as wind arrows, speeds in knots and air temperatures."
 /** Exact acknowledgement the ADMIRALTY API terms (clause 2.3) require. */
 const val UKHO_CREDIT = "Contains ADMIRALTY® data: © Crown copyright and database right"
 const val EA_CREDIT = "This uses Environment Agency flood and river level data from the real-time data API (Beta)."
@@ -1289,7 +1289,7 @@ fun GaugePicker(gauges: List<Gauge>, selected: String, favourites: Set<String>, 
 /**
  * MET Norway wind forecast under the tide curve, on the same time axis: for each 3-hour
  * block an arrow pointing the way the wind blows, coloured by strength, with the speed in
- * knots. Blocks with no forecast (the past, or beyond MET Norway's range) are left empty.
+ * knots in a circle at its middle and the air temperature (°C) below. Blocks with no forecast (the past, or beyond MET Norway's range) are left empty.
  */
 @Composable
 fun WindBand(fc: List<Forecast>, from: Long, to: Long, modifier: Modifier) {
@@ -1299,8 +1299,8 @@ fun WindBand(fc: List<Forecast>, from: Long, to: Long, modifier: Modifier) {
         val left = 36.dp.toPx(); val w = size.width - left
         fun x(t: Long) = left + w * (t - from).toFloat() / (to - from)
         val paint = android.graphics.Paint().apply { color = text.toArgb(); textSize = 10.sp.toPx(); isAntiAlias = true }
-        drawContext.canvas.nativeCanvas.drawText("Wind", 0f, size.height * 0.42f, paint)
-        drawContext.canvas.nativeCanvas.drawText("kn", 0f, size.height * 0.42f + paint.fontSpacing, paint)
+        drawContext.canvas.nativeCanvas.drawText("Wind", 0f, size.height * 0.30f, paint)
+        drawContext.canvas.nativeCanvas.drawText("kn", 0f, size.height * 0.30f + paint.fontSpacing, paint)
         for (hr in 0..24 step 3) drawLine(grid, Offset(x(from + hr * 3600L), 0f), Offset(x(from + hr * 3600L), size.height), 1f)
         val inDay = fc.filter { it.t in from - 3 * 3600..to + 3 * 3600 }
         if (inDay.isEmpty()) {
@@ -1309,15 +1309,20 @@ fun WindBand(fc: List<Forecast>, from: Long, to: Long, modifier: Modifier) {
             return@Canvas
         }
         val bold = android.graphics.Paint(paint).apply {
-            isFakeBoldText = true; textSize = 12.sp.toPx(); textAlign = android.graphics.Paint.Align.CENTER
+            isFakeBoldText = true; textSize = 11.sp.toPx(); textAlign = android.graphics.Paint.Align.CENTER
         }
-        val r = minOf(size.height * 0.28f, w / 8 * 0.32f)
+        val tempPaint = android.graphics.Paint(paint).apply { textSize = 11.sp.toPx(); textAlign = android.graphics.Paint.Align.CENTER }
+        val tempH = tempPaint.fontSpacing
+        // arrow across the top part of the band, the speed in a circle at its middle, temperature below
+        val cy = (size.height - tempH) / 2
+        val r = minOf(cy - 1.dp.toPx(), w / 8 * 0.45f)          // half the arrow length
+        val circle = 9.5.dp.toPx()
         for (b in 0 until 8) {
             val t = from + (b * 3 + 1) * 3600L + 1800   // middle of the block
             val f = inDay.minByOrNull { kotlin.math.abs(it.t - t) }?.takeIf { kotlin.math.abs(it.t - t) <= 3 * 3600 } ?: continue
             val kn = f.windMs * 1.943844
             val c = windColor(kn)
-            val cx = x(t); val cy = r + 2.dp.toPx()
+            val cx = x(t)
             // arrow along the direction the wind blows towards (from + 180), screen y down
             val a = Math.toRadians(f.windFromDeg + 180)
             val dx = (kotlin.math.sin(a) * r).toFloat(); val dy = (-kotlin.math.cos(a) * r).toFloat()
@@ -1326,11 +1331,16 @@ fun WindBand(fc: List<Forecast>, from: Long, to: Long, modifier: Modifier) {
             drawLine(c, tail, tip, sw, cap = androidx.compose.ui.graphics.StrokeCap.Round)
             for (s in listOf(2.5, -2.5)) {
                 val h = a + s
-                drawLine(c, tip, Offset(tip.x + (kotlin.math.sin(h) * r * 0.55).toFloat(), tip.y - (kotlin.math.cos(h) * r * 0.55).toFloat()),
+                drawLine(c, tip, Offset(tip.x + (kotlin.math.sin(h) * r * 0.45).toFloat(), tip.y - (kotlin.math.cos(h) * r * 0.45).toFloat()),
                     sw, cap = androidx.compose.ui.graphics.StrokeCap.Round)
             }
-            bold.color = c.toArgb()
-            drawContext.canvas.nativeCanvas.drawText("%.0f".format(kn), cx, size.height - 3.dp.toPx(), bold)
+            drawCircle(c, circle, Offset(cx, cy))
+            bold.color = android.graphics.Color.BLACK
+            drawContext.canvas.nativeCanvas.drawText("%.0f".format(kn), cx, cy - (bold.ascent() + bold.descent()) / 2, bold)
+            f.tempC?.let {
+                tempPaint.color = text.toArgb()
+                drawContext.canvas.nativeCanvas.drawText("%.0f°C".format(it), cx, size.height - 2.dp.toPx(), tempPaint)
+            }
         }
     }
 }
