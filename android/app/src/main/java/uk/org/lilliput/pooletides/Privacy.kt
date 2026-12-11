@@ -52,10 +52,10 @@ val PRIVACY_SECTIONS: List<Pair<String, List<String>>> = listOf(
             "below. Each request goes straight from your phone to that service. Like any internet request, " +
             "it reveals your phone's IP address and basic technical details (such as the app version) to " +
             "that service, which handles them under its own privacy policy. None of these requests " +
-            "includes your location: every request asks for data for fixed places: Poole, or the tide gauge you pick in the app's gauge list.",
+            "includes your location: every request asks for data for fixed places: Poole, the tide gauge you pick in the app's gauge list, or a weather location you choose yourself on the map in Settings (its coordinates go to Open-Meteo and MET Norway; the app never reads your phone's location).",
         "Environment Agency flood-monitoring API: readings from the Poole Quay tide gauge, or the gauge you pick. No key is sent.",
-        "Open-Meteo: pressure and wind for Bournemouth Airport, or for the gauge you pick. No key is sent.",
-        "MET Norway (api.met.no): the wind forecast for the gauge you pick. No key is sent; requests name the app, as MET Norway asks.",
+        "Open-Meteo: pressure and wind for Bournemouth Airport, the gauge you pick, or your chosen weather location. No key is sent.",
+        "MET Norway (api.met.no): the wind forecast for the gauge you pick, or your chosen weather location. No key is sent; requests name the app, as MET Norway asks.",
         "ADMIRALTY UK Tidal API (UK Hydrographic Office): high and low waters for Poole, only if you " +
             "enter your own UKHO key, which is sent with each request.",
         "WorldTides: tide predictions for Poole, only if you enter your own WorldTides key, which is sent " +

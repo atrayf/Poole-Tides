@@ -78,8 +78,10 @@ data class UiState(
     val dayOffset: Int = 0,
     /** null for Poole Quay, otherwise the gauge picked in the list. */
     val gauge: Gauge? = null,
-    /** MET Norway wind forecast for the gauge's position. */
+    /** MET Norway wind forecast for the weather location. */
     val forecast: List<Forecast> = emptyList(),
+    /** Name of the fixed weather location from Settings, or null when weather follows the gauge. */
+    val weatherPlace: String? = null,
 )
 
 /** How far back and ahead the app keeps and shows data, in days. */
@@ -107,6 +109,28 @@ class TidesViewModel(app: Application) : AndroidViewModel(app) {
         favourites = if (id in favourites) favourites - id else favourites + id
         prefs.edit().putString("favourites", favourites.joinToString(",")).apply()
     }
+
+    /**
+     * Where the weather comes from: null follows the chosen gauge (Poole Quay for Poole), otherwise
+     * a fixed place. Poole's surge model always uses Bournemouth Airport, whatever is set here.
+     */
+    var weatherPlace: WxPlace?
+        get() = if (prefs.getString("wx_loc_mode", "gauge") != "fixed") null else runCatching {
+            WxPlace(prefs.getString("wx_loc_name", null) ?: "My location",
+                prefs.getFloat("wx_loc_lat", Float.NaN).toDouble().also { require(!it.isNaN()) },
+                prefs.getFloat("wx_loc_lon", Float.NaN).toDouble().also { require(!it.isNaN()) })
+        }.getOrNull()
+        set(v) {
+            val e = prefs.edit()
+            if (v == null) e.putString("wx_loc_mode", "gauge")
+            else e.putString("wx_loc_mode", "fixed").putString("wx_loc_name", v.name)
+                .putFloat("wx_loc_lat", v.lat.toFloat()).putFloat("wx_loc_lon", v.lon.toFloat())
+            // a new place: drop what was saved for the old one
+            prefs.all.keys.filter { it.startsWith("metno_fixed") || it == "wx_cache_fixed" }.forEach { e.remove(it) }
+            e.apply()
+            cWxShow = null; cFc = emptyList()
+            refresh()
+        }
 
     /** Gauge chosen in the picker: POOLE_ID or an EA gauge id from gauges.json. */
     var gaugeId: String
@@ -218,6 +242,8 @@ class TidesViewModel(app: Application) : AndroidViewModel(app) {
     private var cEvents: List<TidePoint>? = null
     private var cWt: List<TidePoint>? = null
     private var cFc: List<Forecast> = emptyList()
+    /** Weather for the fixed place, when one is set (shown instead of cWx; never used by the surge model). */
+    private var cWxShow: Map<Long, Weather>? = null
     /** Failures from the last refresh: full text, and whether it was only a lack of network. */
     private val msgs = linkedMapOf<String, Pair<String, Boolean>>()
     private var msgsAt: String = ""
@@ -252,6 +278,8 @@ class TidesViewModel(app: Application) : AndroidViewModel(app) {
         if (g != null && thirdSource == "admiralty" && ukhoKey.isNotBlank()) notes += "The ADMIRALTY tide-table curve is for Poole only: showing UKHO here."
         if (src == "worldtides" && worldTidesKey.isBlank()) notes += "Add your WorldTides key in Settings, or switch the third curve to UKHO."
         val wx = cWx; val events = cEvents; val wt = cWt
+        val place = weatherPlace
+        val wxShow = if (place != null) cWxShow ?: emptyMap() else wx
         // a gauge that dries out reads its bed level at low water: leave those readings off
         val obs = g?.dryingBelow?.let { floor -> cObs.filter { it.h > floor } } ?: cObs
         val (model, third, shm) = withContext(Dispatchers.Default) {
@@ -269,8 +297,9 @@ class TidesViewModel(app: Application) : AndroidViewModel(app) {
             ukhoStation = prefs.getString(k("ukho_station_name", g), null),
             thirdLabel = if (shm != null) "ADMIRALTY" else if (wt != null) "WorldTides" else "UKHO",
             wtStation = prefs.getString(k("wt_station", g), null),
-            nowWeather = wx[now - now % 3600],
-            weather = wx,
+            nowWeather = wxShow[now - now % 3600],
+            weather = wxShow,
+            weatherPlace = place?.name,
             messages = notes,
             status = status,
             statusIsError = failures.any { !it.second },
@@ -298,7 +327,9 @@ class TidesViewModel(app: Application) : AndroidViewModel(app) {
                 cWx = mergeWeather(emptyMap(), g)
                 cEvents = if (src == "ukho" && ukhoKey.isNotBlank()) loadUkhoCache(g).takeIf { it.isNotEmpty() } else null
                 cWt = if (src == "worldtides" && worldTidesKey.isNotBlank()) loadPoints(k("wt_cache", g)).takeIf { it.isNotEmpty() } else null
-                cFc = MetNorway.saved(prefs, k("metno", g))
+                val wp = weatherPlace
+                cFc = MetNorway.saved(prefs, if (wp != null) "metno_fixed" else k("metno", g))
+                cWxShow = if (wp != null) Store.loadWeather(prefs, "wx_cache_fixed") else null
             }
             msgs.clear()
             if (!hasNetwork()) {
@@ -325,6 +356,19 @@ class TidesViewModel(app: Application) : AndroidViewModel(app) {
                     publish(loading = true)
                 },
                 launch {
+                    val wp = weatherPlace ?: return@launch
+                    runCatching { withContext(Dispatchers.IO) {
+                        Store.mergeWeather(prefs, BournemouthWeather.fetch(lat = wp.lat, lon = wp.lon), "wx_cache_fixed")
+                    } }
+                        .onSuccess { cWxShow = it }
+                        .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it
+                            fail("wxf", "Weather at ${wp.name}: ${redact(it.message, *keys)} (showing saved data)", it) }
+                    publish(loading = true)
+                },
+                launch {
+                    // Poole always needs Bournemouth for its surge model; other gauges only show it,
+                    // so skip it there when a fixed weather place is set
+                    if (g != null && weatherPlace != null) return@launch
                     runCatching { withContext(Dispatchers.IO) {
                         mergeWeather(if (g == null) BournemouthWeather.fetch() else BournemouthWeather.fetch(lat = g.lat, lon = g.lon), g)
                     } }
@@ -334,8 +378,11 @@ class TidesViewModel(app: Application) : AndroidViewModel(app) {
                     publish(loading = true)
                 },
                 launch {
-                    val lat = g?.lat ?: POOLE_QUAY_LAT; val lon = g?.lon ?: POOLE_QUAY_LON
-                    runCatching { withContext(Dispatchers.IO) { MetNorway.forecast(prefs, k("metno", g), lat, lon) } }
+                    val wp = weatherPlace
+                    val lat = wp?.lat ?: g?.lat ?: POOLE_QUAY_LAT; val lon = wp?.lon ?: g?.lon ?: POOLE_QUAY_LON
+                    runCatching { withContext(Dispatchers.IO) {
+                        MetNorway.forecast(prefs, if (wp != null) "metno_fixed" else k("metno", g), lat, lon)
+                    } }
                         .onSuccess { cFc = it }
                         .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it
                             fail("met", "MET Norway forecast: ${redact(it.message, *keys)}" +
@@ -381,6 +428,9 @@ class TidesViewModel(app: Application) : AndroidViewModel(app) {
     init { refresh() }
 }
 
+/** A fixed place for the weather (forecast band and live wind line), chosen in Settings. */
+data class WxPlace(val name: String, val lat: Double, val lon: Double)
+
 /** A pasted key may carry line breaks or be pasted twice: keep only the first token. */
 fun cleanKey(raw: String): String = raw.trim().split(Regex("\\s+")).firstOrNull().orEmpty()
 
@@ -409,7 +459,7 @@ fun TidesScreen(vm: TidesViewModel = viewModel(), onFlow: () -> Unit = {}) {
     var showAbout by remember { mutableStateOf(!vm.aboutSeen) }
     var showPicker by remember { mutableStateOf(false) }
     val place = s.gauge?.name ?: "Poole Quay"
-    val wxPlace = s.gauge?.name ?: "Bournemouth"
+    val wxPlace = s.weatherPlace ?: s.gauge?.name ?: "Bournemouth"
     val dayStart = Instant.now().atZone(LONDON).toLocalDate().plusDays(s.dayOffset.toLong())
     val from = dayStart.atStartOfDay(LONDON).toEpochSecond()
     val to = from + 86400
@@ -497,7 +547,8 @@ fun TidesScreen(vm: TidesViewModel = viewModel(), onFlow: () -> Unit = {}) {
     if (showWeather) AlertDialog(onDismissRequest = { showWeather = false },
         title = { Text("$wxPlace weather") },
         text = { Column(Modifier.verticalScroll(rememberScrollState())) {
-            WeatherHistory(s.weather, if (s.gauge == null) "Bournemouth Airport" else "Open-Meteo at ${s.gauge.name}")
+            WeatherHistory(s.weather, s.weatherPlace?.let { "Open-Meteo at $it" }
+                ?: if (s.gauge == null) "Bournemouth Airport" else "Open-Meteo at ${s.gauge.name}")
         } },
         confirmButton = { TextButton(onClick = { showWeather = false }) { Text("Close") } })
     if (showKey) AlertDialog(onDismissRequest = { showKey = false },
@@ -535,10 +586,12 @@ fun TidesScreen(vm: TidesViewModel = viewModel(), onFlow: () -> Unit = {}) {
         showPicker = false
         if (it != vm.gaugeId) vm.gaugeId = it
     }
-    if (showSettings) SettingsDialog(vm.ukhoKey, vm.worldTidesKey, vm.thirdSource, s.errorDetails, onDismiss = { showSettings = false }) { uk, wt, src ->
+    if (showSettings) SettingsDialog(vm.ukhoKey, vm.worldTidesKey, vm.thirdSource, vm.weatherPlace, s.errorDetails,
+        onDismiss = { showSettings = false }) { uk, wt, src, wp ->
         if (uk != vm.ukhoKey) vm.ukhoKey = uk
         if (wt != vm.worldTidesKey) vm.worldTidesKey = wt
         if (src != vm.thirdSource) vm.thirdSource = src
+        if (wp != vm.weatherPlace) vm.weatherPlace = wp
         showSettings = false
     }
 }
@@ -1072,8 +1125,12 @@ fun KeyHelpDialog(onClose: () -> Unit) {
 }
 
 @Composable
-fun SettingsDialog(ukho: String, worldTides: String, source: String, errors: List<String>, onDismiss: () -> Unit,
-                   onSave: (String, String, String) -> Unit) {
+fun SettingsDialog(ukho: String, worldTides: String, source: String, place: WxPlace?, errors: List<String>, onDismiss: () -> Unit,
+                   onSave: (String, String, String, WxPlace?) -> Unit) {
+    var fixed by remember { mutableStateOf(place != null) }
+    var wp by remember { mutableStateOf(place) }
+    var showPlacePicker by remember { mutableStateOf(false) }
+    if (showPlacePicker) PlacePickerDialog(wp, onDismiss = { showPlacePicker = false }) { wp = it; fixed = true; showPlacePicker = false }
     var uk by remember { mutableStateOf(ukho) }
     var wt by remember { mutableStateOf(worldTides) }
     var src by remember { mutableStateOf(source) }
@@ -1093,6 +1150,22 @@ fun SettingsDialog(ukho: String, worldTides: String, source: String, errors: Lis
         title = { Text("Settings") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("Weather location", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Text("For the wind forecast band and the live wind line. Poole's own model always uses Bournemouth Airport.",
+                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = !fixed, onClick = { fixed = false })
+                    Text("Tide gauge position", fontSize = 14.sp)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = fixed, onClick = { if (wp != null) fixed = true else showPlacePicker = true })
+                    Text(wp?.let { "${it.name} (%.3f, %.3f)".format(it.lat, it.lon) } ?: "A place I choose", fontSize = 14.sp,
+                        modifier = Modifier.weight(1f))
+                }
+                OutlinedButton(onClick = { showPlacePicker = true }, modifier = Modifier.padding(start = 12.dp)) {
+                    Text(if (wp == null) "Choose a place on the map" else "Change place")
+                }
+                Spacer(Modifier.height(12.dp))
                 Text("Third curve", fontWeight = FontWeight.Bold, fontSize = 14.sp)
                 listOf("ukho" to "UKHO (free)", "admiralty" to "ADMIRALTY tide tables (no key)", "worldtides" to "WorldTides (paid)").forEach { (value, label) ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1119,7 +1192,7 @@ fun SettingsDialog(ukho: String, worldTides: String, source: String, errors: Lis
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(uk, wt, src) }) { Text("Save") } },
+        confirmButton = { TextButton(onClick = { onSave(uk, wt, src, if (fixed) wp else null) }) { Text("Save") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
 }
 
@@ -1269,4 +1342,30 @@ fun windColor(kn: Double): Color = when {
     kn < 22 -> Color(0xFFFFEE58)
     kn < 28 -> Color(0xFFFFA726)
     else -> Color(0xFFEF5350)
+}
+
+/** Pick the fixed weather place: tap the map for the point, and give it a name. */
+@Composable
+fun PlacePickerDialog(start: WxPlace?, onDismiss: () -> Unit, onDone: (WxPlace) -> Unit) {
+    var lat by remember { mutableStateOf(start?.lat) }
+    var lon by remember { mutableStateOf(start?.lon) }
+    var name by remember { mutableStateOf(start?.name ?: "My location") }
+    AlertDialog(onDismissRequest = onDismiss,
+        title = { Text("Weather location") },
+        text = {
+            Column {
+                PointPickerMap(lat, lon, Modifier.fillMaxWidth().height(380.dp)) { la, lo -> lat = la; lon = lo }
+                Text(if (lat == null) "Pinch to zoom, then tap the map to place the pin."
+                    else "%.4f, %.4f – tap again to move it.".format(lat, lon),
+                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 6.dp))
+                OutlinedTextField(name, { name = it.take(30) }, singleLine = true, label = { Text("Name") },
+                    modifier = Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = lat != null && lon != null, onClick = {
+                onDone(WxPlace(name.trim().ifEmpty { "My location" }, lat!!, lon!!))
+            }) { Text("Use this place") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
 }

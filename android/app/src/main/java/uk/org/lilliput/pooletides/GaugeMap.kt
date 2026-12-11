@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.PI
@@ -50,12 +51,18 @@ private object MapCoast {
     }
 }
 
+/** What a map overlay needs: screen position of a lat/lon, and how wide the view is in degrees. */
+class MapFrame(val sx: (Double) -> Float, val sy: (Double) -> Float, val spanDeg: Double)
+
 /**
- * Map of the UK with a dot for every gauge: pinch to zoom, drag to pan, tap a dot to pick
- * that gauge. Names appear once zoomed in. Favourites are gold, the chosen gauge is ringed.
+ * Zoomable, pannable UK map on the Natural Earth coastline (offline). [onTap] gets the
+ * tapped position and a function giving the on-screen distance from it to any lat/lon,
+ * so a caller can pick the nearest marker. [overlay] draws markers on top.
  */
 @Composable
-fun GaugeMap(gauges: List<Gauge>, selected: String, favourites: Set<String>, modifier: Modifier, onPick: (String) -> Unit) {
+fun UkMap(modifier: Modifier, startLat: Double = 55.0, startLon: Double = -3.2, startSpanDeg: Double = 12.0,
+          onTap: (lat: Double, lon: Double, screenDist: (Double, Double) -> Double) -> Unit,
+          overlay: androidx.compose.ui.graphics.drawscope.DrawScope.(MapFrame) -> Unit) {
     val ctx = LocalContext.current
     var coast by remember { mutableStateOf(MapCoast.paths) }
     LaunchedEffect(Unit) {
@@ -64,22 +71,12 @@ fun GaugeMap(gauges: List<Gauge>, selected: String, favourites: Set<String>, mod
                 ?.also { MapCoast.paths = it }
         }
     }
-    // every place on the map: id, name, lat, lon
-    val places = remember(gauges) {
-        listOf(Triple(POOLE_ID, "Poole Quay", POOLE_LAT to POOLE_LON)) + gauges.map { Triple(it.id, it.name, it.lat to it.lon) }
-    }
-    val sel = places.firstOrNull { it.first == selected }?.third ?: (POOLE_LAT to POOLE_LON)
-    var cx by remember { mutableStateOf(mercX(-3.2)) }
-    var cy by remember { mutableStateOf(mercY(55.0)) }
+    var cx by remember { mutableStateOf(mercX(startLon)) }
+    var cy by remember { mutableStateOf(mercY(startLat)) }
     var k by remember { mutableStateOf(0.0) }
     var size by remember { mutableStateOf(androidx.compose.ui.geometry.Size.Zero) }
-    val density = LocalDensity.current
-    val hit = with(density) { 28.dp.toPx() }
-    val dotR = with(density) { 5.dp.toPx() }
-    val textPx = with(density) { 11.sp.toPx() }
     val sea = Color(0xFF0E2233); val land = Color(0xFF2C3A33); val shore = Color(0xFF6C8579)
-    val dot = Color(0xFF7FD1F0); val gold = Color(0xFFFFCA28)
-
+    val tap by rememberUpdatedState(onTap)
     Box(modifier.clipToBounds()) {
         Canvas(Modifier.fillMaxSize()
             .pointerInput(Unit) {
@@ -87,30 +84,29 @@ fun GaugeMap(gauges: List<Gauge>, selected: String, favourites: Set<String>, mod
                     if (k == 0.0) return@detectTransformGestures
                     val px = cx + (centroid.x - size.width / 2) / k
                     val py = cy - (centroid.y - size.height / 2) / k
-                    val nk = (k * zoom).coerceIn(size.width / (25 * PI / 180), size.width / (0.3 * PI / 180))
+                    val nk = (k * zoom).coerceIn(size.width / (25 * PI / 180), size.width / (0.05 * PI / 180))
                     cx = px - (centroid.x - size.width / 2) / nk - pan.x / nk
                     cy = py + (centroid.y - size.height / 2) / nk + pan.y / nk
                     k = nk
                 }
             }
-            .pointerInput(places) {
+            .pointerInput(Unit) {
                 detectTapGestures { o ->
                     if (k == 0.0) return@detectTapGestures
-                    val best = places.minByOrNull { (_, _, ll) ->
-                        val x = (mercX(ll.second) - cx) * k + size.width / 2
-                        val y = -(mercY(ll.first) - cy) * k + size.height / 2
+                    val lon = (cx + (o.x - size.width / 2) / k) * 180 / PI
+                    val my = cy - (o.y - size.height / 2) / k
+                    val lat = (2 * kotlin.math.atan(kotlin.math.exp(my)) - PI / 2) * 180 / PI
+                    tap(lat, lon) { la, lo ->
+                        val x = (mercX(lo) - cx) * k + size.width / 2
+                        val y = -(mercY(la) - cy) * k + size.height / 2
                         hypot(x - o.x, y - o.y)
-                    } ?: return@detectTapGestures
-                    val bx = (mercX(best.third.second) - cx) * k + size.width / 2
-                    val by = -(mercY(best.third.first) - cy) * k + size.height / 2
-                    if (hypot(bx - o.x, by - o.y) <= hit) onPick(best.first)
+                    }
                 }
             }
         ) {
             if (size != this.size) {
                 size = this.size
-                // start on the whole UK: about 12 degrees of longitude across
-                if (k == 0.0 && size.width > 0) k = size.width / (12 * PI / 180)
+                if (k == 0.0 && size.width > 0) k = size.width / (startSpanDeg * PI / 180)
             }
             if (k == 0.0) return@Canvas
             val w = this.size.width; val h = this.size.height
@@ -123,30 +119,67 @@ fun GaugeMap(gauges: List<Gauge>, selected: String, favourites: Set<String>, mod
                     for (p in paths) { drawPath(p, land); drawPath(p, shore, style = Stroke(width = (1.0 / k).toFloat())) }
                 }
             }
-            fun sx(lon: Double) = ((mercX(lon) - cx) * k + w / 2).toFloat()
-            fun sy(lat: Double) = (-(mercY(lat) - cy) * k + h / 2).toFloat()
-            val spanDeg = w / k * 180 / PI
-            val paint = android.graphics.Paint().apply { color = Color.White.toArgb(); textSize = textPx; isAntiAlias = true }
-            val halo = android.graphics.Paint(paint).apply {
-                color = sea.toArgb(); style = android.graphics.Paint.Style.STROKE; strokeWidth = textPx / 4
-            }
-            val placed = mutableListOf<android.graphics.RectF>()
-            for ((id, name, ll) in places) {
-                val x = sx(ll.second); val y = sy(ll.first)
-                if (x < -50 || x > w + 50 || y < -50 || y > h + 50) continue
-                drawCircle(Color.Black, dotR + 1.5f, Offset(x, y))
-                drawCircle(if (id in favourites) gold else dot, dotR, Offset(x, y))
-                // names once zoomed in, skipping any that would overlap one already drawn
-                if (spanDeg < 6 || id == selected || id in favourites) {
-                    val r = android.graphics.RectF(x + dotR + 3, y - textPx, x + dotR + 3 + paint.measureText(name), y + 3)
-                    if (placed.none { android.graphics.RectF.intersects(it, r) }) {
-                        placed += r
-                        drawContext.canvas.nativeCanvas.drawText(name, r.left, y + textPx / 3, halo)
-                        drawContext.canvas.nativeCanvas.drawText(name, r.left, y + textPx / 3, paint)
-                    }
+            overlay(MapFrame({ lon -> ((mercX(lon) - cx) * k + w / 2).toFloat() },
+                { lat -> (-(mercY(lat) - cy) * k + h / 2).toFloat() }, w / k * 180 / PI))
+        }
+    }
+}
+
+/**
+ * Map of the UK with a dot for every gauge: pinch to zoom, drag to pan, tap a dot to pick
+ * that gauge. Names appear once zoomed in. Favourites are gold, the chosen gauge is ringed.
+ */
+@Composable
+fun GaugeMap(gauges: List<Gauge>, selected: String, favourites: Set<String>, modifier: Modifier, onPick: (String) -> Unit) {
+    val places = remember(gauges) {
+        listOf(Triple(POOLE_ID, "Poole Quay", POOLE_LAT to POOLE_LON)) + gauges.map { Triple(it.id, it.name, it.lat to it.lon) }
+    }
+    val sel = places.firstOrNull { it.first == selected }?.third ?: (POOLE_LAT to POOLE_LON)
+    val density = LocalDensity.current
+    val hit = with(density) { 28.dp.toPx() }
+    val dotR = with(density) { 5.dp.toPx() }
+    val textPx = with(density) { 11.sp.toPx() }
+    val sea = Color(0xFF0E2233); val dot = Color(0xFF7FD1F0); val gold = Color(0xFFFFCA28)
+    UkMap(modifier, onTap = { _, _, dist ->
+        val best = places.minByOrNull { dist(it.third.first, it.third.second) }
+        if (best != null && dist(best.third.first, best.third.second) <= hit) onPick(best.first)
+    }) { f ->
+        val w = size.width; val h = size.height
+        val paint = android.graphics.Paint().apply { color = Color.White.toArgb(); textSize = textPx; isAntiAlias = true }
+        val halo = android.graphics.Paint(paint).apply {
+            color = sea.toArgb(); style = android.graphics.Paint.Style.STROKE; strokeWidth = textPx / 4
+        }
+        val placed = mutableListOf<android.graphics.RectF>()
+        for ((id, name, ll) in places) {
+            val x = f.sx(ll.second); val y = f.sy(ll.first)
+            if (x < -50 || x > w + 50 || y < -50 || y > h + 50) continue
+            drawCircle(Color.Black, dotR + 1.5f, Offset(x, y))
+            drawCircle(if (id in favourites) gold else dot, dotR, Offset(x, y))
+            // names once zoomed in, skipping any that would overlap one already drawn
+            if (f.spanDeg < 6 || id == selected || id in favourites) {
+                val r = android.graphics.RectF(x + dotR + 3, y - textPx, x + dotR + 3 + paint.measureText(name), y + 3)
+                if (placed.none { android.graphics.RectF.intersects(it, r) }) {
+                    placed += r
+                    drawContext.canvas.nativeCanvas.drawText(name, r.left, y + textPx / 3, halo)
+                    drawContext.canvas.nativeCanvas.drawText(name, r.left, y + textPx / 3, paint)
                 }
             }
-            drawCircle(Color.White, dotR * 2.2f, Offset(sx(sel.second), sy(sel.first)), style = Stroke(width = dotR / 2))
+        }
+        drawCircle(Color.White, dotR * 2.2f, Offset(f.sx(sel.second), f.sy(sel.first)), style = Stroke(width = dotR / 2))
+    }
+}
+
+/** Tap the map to set a point; shown as a red pin. */
+@Composable
+fun PointPickerMap(lat: Double?, lon: Double?, modifier: Modifier, onPoint: (Double, Double) -> Unit) {
+    val r = with(LocalDensity.current) { 7.dp.toPx() }
+    UkMap(modifier, startLat = lat ?: 55.0, startLon = lon ?: -3.2, startSpanDeg = if (lat != null) 4.0 else 12.0,
+        onTap = { la, lo, _ -> onPoint(la, lo) }) { f ->
+        if (lat != null && lon != null) {
+            val p = Offset(f.sx(lon), f.sy(lat))
+            drawCircle(Color.Black, r + 2, p)
+            drawCircle(Color(0xFFEF5350), r, p)
+            drawCircle(Color.White, r / 3, p)
         }
     }
 }
