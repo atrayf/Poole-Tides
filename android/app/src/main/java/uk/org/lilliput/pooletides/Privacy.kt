@@ -55,6 +55,7 @@ val PRIVACY_SECTIONS: List<Pair<String, List<String>>> = listOf(
             "includes your location: every request asks for data for fixed places: Poole, or the tide gauge you pick in the app's gauge list.",
         "Environment Agency flood-monitoring API: readings from the Poole Quay tide gauge, or the gauge you pick. No key is sent.",
         "Open-Meteo: pressure and wind for Bournemouth Airport, or for the gauge you pick. No key is sent.",
+        "MET Norway (api.met.no): the wind forecast for the gauge you pick. No key is sent; requests name the app, as MET Norway asks.",
         "ADMIRALTY UK Tidal API (UK Hydrographic Office): high and low waters for Poole, only if you " +
             "enter your own UKHO key, which is sent with each request.",
         "WorldTides: tide predictions for Poole, only if you enter your own WorldTides key, which is sent " +

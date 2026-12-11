@@ -152,3 +152,63 @@ fun redact(msg: String?, vararg keys: String): String {
     for (k in keys) if (k.length >= 6) m = m.replace(k, "•••")
     return m.lines().first()
 }
+
+/** One forecast time from MET Norway: wind (m/s, direction it blows from) and air temperature. */
+data class Forecast(val t: Long, val windMs: Double, val windFromDeg: Double, val tempC: Double?)
+
+/**
+ * MET Norway Locationforecast 2.0 (compact), free, no key, CC BY 4.0. Their terms ask for an
+ * identifying User-Agent, coordinates to at most 4 decimals, no repeat request before the
+ * Expires time, and If-Modified-Since with the previous Last-Modified. The last answer is
+ * kept per place in the app's preferences so a refresh within its lifetime costs nothing.
+ * https://api.met.no/weatherapi/locationforecast/2.0/documentation
+ */
+object MetNorway {
+    private val HTTP_DATE = java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME
+
+    fun forecast(prefs: android.content.SharedPreferences, key: String, lat: Double, lon: Double): List<Forecast> {
+        val now = System.currentTimeMillis()
+        val body0 = prefs.getString("${key}_body", null)
+        val expires = prefs.getLong("${key}_expires", 0)
+        if (body0 != null && now < expires) return parse(body0)
+        val url = "https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=%.4f&lon=%.4f"
+            .format(java.util.Locale.ROOT, lat, lon)
+        val c = URL(url).openConnection() as HttpURLConnection
+        c.connectTimeout = 8000; c.readTimeout = 15000
+        c.setRequestProperty("User-Agent", MapTiles.USER_AGENT)
+        val lastMod = prefs.getString("${key}_lastmod", null)
+        if (body0 != null && lastMod != null) c.setRequestProperty("If-Modified-Since", lastMod)
+        try {
+            val exp = c.getHeaderField("Expires")?.let {
+                runCatching { java.time.ZonedDateTime.parse(it, HTTP_DATE).toInstant().toEpochMilli() }.getOrNull()
+            } ?: (now + 30 * 60_000L)
+            // never ask again within 10 minutes, whatever the header says
+            val nextOk = maxOf(exp, now + 10 * 60_000L)
+            when (c.responseCode) {
+                304 -> { prefs.edit().putLong("${key}_expires", nextOk).apply(); return parse(body0!!) }
+                in 200..299 -> {
+                    val body = c.inputStream.bufferedReader().readText()
+                    prefs.edit().putString("${key}_body", body).putLong("${key}_expires", nextOk)
+                        .putString("${key}_lastmod", c.getHeaderField("Last-Modified")).apply()
+                    return parse(body)
+                }
+                else -> error("HTTP ${c.responseCode} from api.met.no")
+            }
+        } finally { c.disconnect() }
+    }
+
+    /** The saved forecast for a place, without any network. */
+    fun saved(prefs: android.content.SharedPreferences, key: String): List<Forecast> =
+        prefs.getString("${key}_body", null)?.let { runCatching { parse(it) }.getOrNull() } ?: emptyList()
+
+    fun parse(body: String): List<Forecast> {
+        val ts = JSONObject(body).getJSONObject("properties").getJSONArray("timeseries")
+        return (0 until ts.length()).mapNotNull { i ->
+            val o = ts.getJSONObject(i)
+            val d = o.getJSONObject("data").getJSONObject("instant").getJSONObject("details")
+            if (!d.has("wind_speed") || !d.has("wind_from_direction")) return@mapNotNull null
+            Forecast(Instant.parse(o.getString("time")).epochSecond, d.getDouble("wind_speed"),
+                d.getDouble("wind_from_direction"), if (d.has("air_temperature")) d.getDouble("air_temperature") else null)
+        }
+    }
+}

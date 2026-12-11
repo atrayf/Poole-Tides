@@ -78,6 +78,8 @@ data class UiState(
     val dayOffset: Int = 0,
     /** null for Poole Quay, otherwise the gauge picked in the list. */
     val gauge: Gauge? = null,
+    /** MET Norway wind forecast for the gauge's position. */
+    val forecast: List<Forecast> = emptyList(),
 )
 
 /** How far back and ahead the app keeps and shows data, in days. */
@@ -85,6 +87,8 @@ const val DAYS_BACK = 14
 const val DAYS_AHEAD = 13
 /** Longest the app may keep UKHO Discovery data (ADMIRALTY API terms, clause 5.7). */
 const val UKHO_KEEP_S = 24 * 3600L
+const val POOLE_QUAY_LAT = 50.7139
+const val POOLE_QUAY_LON = -1.9876
 
 class TidesViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("poole_tides", Context.MODE_PRIVATE)
@@ -109,9 +113,9 @@ class TidesViewModel(app: Application) : AndroidViewModel(app) {
         get() = prefs.getString("gauge", POOLE_ID)?.takeIf { it == POOLE_ID || gauges.any { g -> g.id == it } } ?: POOLE_ID
         set(v) {
             prefs.edit().putString("gauge", v).apply()
-            cObs = emptyList(); cWx = emptyMap(); cEvents = null; cWt = null
+            cObs = emptyList(); cWx = emptyMap(); cEvents = null; cWt = null; cFc = emptyList()
             state = state.copy(observed = emptyList(), model = emptyList(), ukho = emptyList(), ukhoEvents = emptyList(),
-                nowWeather = null, weather = emptyMap())
+                nowWeather = null, weather = emptyMap(), forecast = emptyList())
             refresh()
         }
     private val gauge: Gauge? get() = gaugeId.takeIf { it != POOLE_ID }?.let { id -> gauges.firstOrNull { it.id == id } }
@@ -213,6 +217,7 @@ class TidesViewModel(app: Application) : AndroidViewModel(app) {
     private var cWx: Map<Long, Weather> = emptyMap()
     private var cEvents: List<TidePoint>? = null
     private var cWt: List<TidePoint>? = null
+    private var cFc: List<Forecast> = emptyList()
     /** Failures from the last refresh: full text, and whether it was only a lack of network. */
     private val msgs = linkedMapOf<String, Pair<String, Boolean>>()
     private var msgsAt: String = ""
@@ -271,6 +276,7 @@ class TidesViewModel(app: Application) : AndroidViewModel(app) {
             statusIsError = failures.any { !it.second },
             errorDetails = failures.map { it.first }.let { l -> if (l.isEmpty()) l else listOf("Last refresh at $msgsAt") + l },
             gauge = g,
+            forecast = cFc,
         )
     }
 
@@ -292,6 +298,7 @@ class TidesViewModel(app: Application) : AndroidViewModel(app) {
                 cWx = mergeWeather(emptyMap(), g)
                 cEvents = if (src == "ukho" && ukhoKey.isNotBlank()) loadUkhoCache(g).takeIf { it.isNotEmpty() } else null
                 cWt = if (src == "worldtides" && worldTidesKey.isNotBlank()) loadPoints(k("wt_cache", g)).takeIf { it.isNotEmpty() } else null
+                cFc = MetNorway.saved(prefs, k("metno", g))
             }
             msgs.clear()
             if (!hasNetwork()) {
@@ -324,6 +331,15 @@ class TidesViewModel(app: Application) : AndroidViewModel(app) {
                         .onSuccess { cWx = it }
                         .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it
                             fail("wx", "Weather: ${redact(it.message, *keys)} (showing saved data)", it) }
+                    publish(loading = true)
+                },
+                launch {
+                    val lat = g?.lat ?: POOLE_QUAY_LAT; val lon = g?.lon ?: POOLE_QUAY_LON
+                    runCatching { withContext(Dispatchers.IO) { MetNorway.forecast(prefs, k("metno", g), lat, lon) } }
+                        .onSuccess { cFc = it }
+                        .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it
+                            fail("met", "MET Norway forecast: ${redact(it.message, *keys)}" +
+                                if (cFc.isNotEmpty()) " (showing saved forecast)" else "", it) }
                     publish(loading = true)
                 },
                 launch {
@@ -406,12 +422,15 @@ fun TidesScreen(vm: TidesViewModel = viewModel(), onFlow: () -> Unit = {}) {
     Scaffold(topBar = {
         // the title is the gauge picker
         TopAppBar(title = {
-            Row(Modifier.clickable { showPicker = true }, verticalAlignment = Alignment.CenterVertically) {
-                Text(place, Modifier.weight(1f, fill = false), maxLines = 1, fontSize = 20.sp,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                Text(" ▾", fontSize = 20.sp, color = MaterialTheme.colorScheme.primary)
-            }
+            Text("Tides", maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }, actions = {
+            // gauge selector, left of the menu
+            OutlinedButton(onClick = { showPicker = true }, contentPadding = PaddingValues(start = 12.dp, end = 8.dp),
+                modifier = Modifier.widthIn(max = 230.dp)) {
+                Text(place, Modifier.weight(1f, fill = false), maxLines = 1, fontSize = 15.sp,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Text(" ▾", fontSize = 15.sp)
+            }
             // Flow, Refresh, Settings and About live in a menu, leaving the title room for long gauge names
             var menu by remember { mutableStateOf(false) }
             Box {
@@ -453,6 +472,7 @@ fun TidesScreen(vm: TidesViewModel = viewModel(), onFlow: () -> Unit = {}) {
                     onDragEnd = { if (drag < -threshold) vm.shiftDay(1) else if (drag > threshold) vm.shiftDay(-1); drag = 0f },
                 ) { _, dx -> drag += dx }
             })
+            WindBand(s.forecast, from, to, Modifier.fillMaxWidth().height(58.dp))
             SelectedReadout(s, selT)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Slider(value = selMin, onValueChange = { selMin = it }, valueRange = 0f..1430f, steps = 142,
@@ -911,8 +931,10 @@ fun AboutDialog(onClose: () -> Unit) {
                     "as is, without warranty, and the authors accept no liability for any loss or damage arising from its use.",
                     fontSize = 13.sp)
                 Spacer(Modifier.height(12.dp))
-                Text("Data: Environment Agency, Open-Meteo, UK Hydrographic Office (ADMIRALTY), WorldTides and NOAA.",
+                Text("Data: Environment Agency, Open-Meteo, MET Norway, UK Hydrographic Office (ADMIRALTY), WorldTides and NOAA.",
                     fontSize = 12.sp, color = muted)
+                Spacer(Modifier.height(6.dp))
+                Text("Wind forecast band: $METNO_CREDIT", fontSize = 12.sp, color = muted)
                 Spacer(Modifier.height(6.dp))
                 Text("Tidal flow map: $COPERNICUS_CREDIT Map © OpenStreetMap contributors, seamarks OpenSeaMap (CC BY-SA). " +
                     "Coastline: Natural Earth.", fontSize = 12.sp, color = muted)
@@ -941,6 +963,7 @@ fun OpenMeteoCredit() {
 }
 
 /** Exact acknowledgement the ADMIRALTY API terms (clause 2.3) require. */
+const val METNO_CREDIT = "Weather forecast from the Norwegian Meteorological Institute (MET Norway), licensed under CC BY 4.0; shown as wind arrows and speeds in knots."
 const val UKHO_CREDIT = "Contains ADMIRALTY® data: © Crown copyright and database right"
 const val EA_CREDIT = "This uses Environment Agency flood and river level data from the real-time data API (Beta)."
 
@@ -970,6 +993,11 @@ fun AttributionsDialog(onClose: () -> Unit) {
                 Body("Weather data by Open-Meteo.com, licensed under CC BY 4.0. Forecasts include data from national weather services, including the UK Met Office (CC BY-SA 4.0), DWD and ECMWF (CC BY 4.0).")
                 Link("open-meteo.com", "https://open-meteo.com/")
                 Link("Open-Meteo licence and data sources", "https://open-meteo.com/en/licence")
+                Link("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/")
+
+                Head("MET Norway")
+                Body("$METNO_CREDIT The wind band under the tide curve is the Locationforecast for the chosen gauge's position.")
+                Link("api.met.no", "https://api.met.no/")
                 Link("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/")
 
                 Head("WorldTides")
@@ -1179,4 +1207,62 @@ fun GaugePicker(gauges: List<Gauge>, selected: String, favourites: Set<String>, 
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } })
+}
+
+/**
+ * MET Norway wind forecast under the tide curve, on the same time axis: for each 3-hour
+ * block an arrow pointing the way the wind blows, coloured by strength, with the speed in
+ * knots. Blocks with no forecast (the past, or beyond MET Norway's range) are left empty.
+ */
+@Composable
+fun WindBand(fc: List<Forecast>, from: Long, to: Long, modifier: Modifier) {
+    val text = MaterialTheme.colorScheme.onSurfaceVariant
+    val grid = MaterialTheme.colorScheme.outlineVariant
+    Canvas(modifier) {
+        val left = 36.dp.toPx(); val w = size.width - left
+        fun x(t: Long) = left + w * (t - from).toFloat() / (to - from)
+        val paint = android.graphics.Paint().apply { color = text.toArgb(); textSize = 10.sp.toPx(); isAntiAlias = true }
+        drawContext.canvas.nativeCanvas.drawText("Wind", 0f, size.height * 0.42f, paint)
+        drawContext.canvas.nativeCanvas.drawText("kn", 0f, size.height * 0.42f + paint.fontSpacing, paint)
+        for (hr in 0..24 step 3) drawLine(grid, Offset(x(from + hr * 3600L), 0f), Offset(x(from + hr * 3600L), size.height), 1f)
+        val inDay = fc.filter { it.t in from - 3 * 3600..to + 3 * 3600 }
+        if (inDay.isEmpty()) {
+            val msg = if (fc.isEmpty()) "No wind forecast yet" else "No wind forecast for this day"
+            drawContext.canvas.nativeCanvas.drawText(msg, left + 8.dp.toPx(), size.height / 2 + 4, paint)
+            return@Canvas
+        }
+        val bold = android.graphics.Paint(paint).apply {
+            isFakeBoldText = true; textSize = 12.sp.toPx(); textAlign = android.graphics.Paint.Align.CENTER
+        }
+        val r = minOf(size.height * 0.28f, w / 8 * 0.32f)
+        for (b in 0 until 8) {
+            val t = from + (b * 3 + 1) * 3600L + 1800   // middle of the block
+            val f = inDay.minByOrNull { kotlin.math.abs(it.t - t) }?.takeIf { kotlin.math.abs(it.t - t) <= 3 * 3600 } ?: continue
+            val kn = f.windMs * 1.943844
+            val c = windColor(kn)
+            val cx = x(t); val cy = r + 2.dp.toPx()
+            // arrow along the direction the wind blows towards (from + 180), screen y down
+            val a = Math.toRadians(f.windFromDeg + 180)
+            val dx = (kotlin.math.sin(a) * r).toFloat(); val dy = (-kotlin.math.cos(a) * r).toFloat()
+            val tail = Offset(cx - dx, cy - dy); val tip = Offset(cx + dx, cy + dy)
+            val sw = 2.5.dp.toPx()
+            drawLine(c, tail, tip, sw, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+            for (s in listOf(2.5, -2.5)) {
+                val h = a + s
+                drawLine(c, tip, Offset(tip.x + (kotlin.math.sin(h) * r * 0.55).toFloat(), tip.y - (kotlin.math.cos(h) * r * 0.55).toFloat()),
+                    sw, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+            }
+            bold.color = c.toArgb()
+            drawContext.canvas.nativeCanvas.drawText("%.0f".format(kn), cx, size.height - 3.dp.toPx(), bold)
+        }
+    }
+}
+
+/** Light to strong wind: blue, green, yellow, orange, red (Beaufort 0-3, 4, 5, 6, 7+). */
+fun windColor(kn: Double): Color = when {
+    kn < 11 -> Color(0xFF64B5F6)
+    kn < 17 -> Color(0xFF81C784)
+    kn < 22 -> Color(0xFFFFEE58)
+    kn < 28 -> Color(0xFFFFA726)
+    else -> Color(0xFFEF5350)
 }
