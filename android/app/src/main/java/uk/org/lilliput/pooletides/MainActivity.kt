@@ -562,6 +562,9 @@ fun NowWeather(w: Weather, place: String, onClick: () -> Unit) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("$place, now ›", fontSize = 12.sp, lineHeight = 14.sp, maxLines = 1,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.clickable(onClick = onClick))
+            // Open-Meteo asks for its credit next to the data
+            Spacer(Modifier.weight(1f))
+            OpenMeteoCredit()
         }
     }
 }
