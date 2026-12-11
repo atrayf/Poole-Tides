@@ -562,8 +562,6 @@ fun NowWeather(w: Weather, place: String, onClick: () -> Unit) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("$place, now ›", fontSize = 12.sp, lineHeight = 14.sp, maxLines = 1,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.clickable(onClick = onClick))
-            Spacer(Modifier.weight(1f))
-            OpenMeteoCredit()
         }
     }
 }
@@ -934,6 +932,9 @@ fun AboutDialog(onClose: () -> Unit) {
                 Text("Data: Environment Agency, Open-Meteo, MET Norway, UK Hydrographic Office (ADMIRALTY), WorldTides and NOAA.",
                     fontSize = 12.sp, color = muted)
                 Spacer(Modifier.height(6.dp))
+                Text("Wind and pressure line: weather data by Open-Meteo.com (CC BY 4.0).", fontSize = 12.sp, color = muted)
+                OpenMeteoCredit()
+                Spacer(Modifier.height(6.dp))
                 Text("Wind forecast band: $METNO_CREDIT", fontSize = 12.sp, color = muted)
                 Spacer(Modifier.height(6.dp))
                 Text("Tidal flow map: $COPERNICUS_CREDIT Map © OpenStreetMap contributors, seamarks OpenSeaMap (CC BY-SA). " +
@@ -962,8 +963,8 @@ fun OpenMeteoCredit() {
         modifier = Modifier.clickable { openUrl(ctx, "https://open-meteo.com/") })
 }
 
-/** Exact acknowledgement the ADMIRALTY API terms (clause 2.3) require. */
 const val METNO_CREDIT = "Weather forecast from the Norwegian Meteorological Institute (MET Norway), licensed under CC BY 4.0; shown as wind arrows and speeds in knots."
+/** Exact acknowledgement the ADMIRALTY API terms (clause 2.3) require. */
 const val UKHO_CREDIT = "Contains ADMIRALTY® data: © Crown copyright and database right"
 const val EA_CREDIT = "This uses Environment Agency flood and river level data from the real-time data API (Beta)."
 
