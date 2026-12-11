@@ -400,10 +400,23 @@ fun TidesScreen(vm: TidesViewModel = viewModel(), onFlow: () -> Unit = {}) {
                 Text(" ▾", fontSize = 20.sp, color = MaterialTheme.colorScheme.primary)
             }
         }, actions = {
-            TextButton(onClick = onFlow) { Text("Flow") }
-            TextButton(onClick = { vm.refresh() }) { Text("Refresh") }
-            TextButton(onClick = { showSettings = true }) { Text("Settings") }
-            TextButton(onClick = { showAbout = true }) { Text("About") }
+            // Flow, Refresh, Settings and About live in a menu, leaving the title room for long gauge names
+            var menu by remember { mutableStateOf(false) }
+            Box {
+                IconButton(onClick = { menu = true }) {
+                    Text("☰", fontSize = 24.sp, color = MaterialTheme.colorScheme.primary)
+                }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    listOf<Pair<String, () -> Unit>>(
+                        "Flow" to onFlow,
+                        "Refresh" to { vm.refresh() },
+                        "Settings" to { showSettings = true },
+                        "About" to { showAbout = true },
+                    ).forEach { (label, action) ->
+                        DropdownMenuItem(text = { Text(label, fontSize = 16.sp) }, onClick = { menu = false; action() })
+                    }
+                }
+            }
         })
     }) { pad ->
         Column(Modifier.padding(pad).padding(horizontal = 16.dp).fillMaxSize()) {
