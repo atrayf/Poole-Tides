@@ -28,14 +28,18 @@ private fun get(url: String, headers: Map<String, String> = emptyMap(), readTime
 
 /** Environment Agency gauge 44232 (POOLE RNLI, by Poole Quay), 15-minute, m AOD. */
 object PooleGauge {
-    private const val MEASURE =
-        "https://environment.data.gov.uk/flood-monitoring/id/measures/44232-level-1-i-15_min-mAOD/readings"
+    fun fetch(sinceEpoch: Long, readTimeoutMs: Int = 30000): List<TidePoint> =
+        EaGauge.fetch("44232-level-1-i-15_min-mAOD", CD_BELOW_ODN, sinceEpoch, readTimeoutMs)
+}
 
-    fun fetch(sinceEpoch: Long, readTimeoutMs: Int = 30000): List<TidePoint> {
+/** Any Environment Agency tide gauge measure in m AOD; [cdOffset] turns it into metres above chart datum. */
+object EaGauge {
+    fun fetch(measure: String, cdOffset: Double, sinceEpoch: Long, readTimeoutMs: Int = 30000): List<TidePoint> {
+        val base = "https://environment.data.gov.uk/flood-monitoring/id/measures/$measure/readings"
         val since = Instant.ofEpochSecond(sinceEpoch).toString()
         // the EA API is sometimes slow to answer: allow 30 s, and try again only if it
         // connected but was slow (not when there is no connection at all)
-        val url = "$MEASURE?since=$since&_sorted&_limit=5000"
+        val url = "$base?since=$since&_sorted&_limit=5000"
         val body = try { get(url, readTimeoutMs = readTimeoutMs) } catch (e: java.net.SocketTimeoutException) {
             if (e.message?.contains("connect", ignoreCase = true) == true) throw e
             get(url, readTimeoutMs = readTimeoutMs)
@@ -45,7 +49,7 @@ object PooleGauge {
             val o = items.getJSONObject(it)
             val v = o.optDouble("value", Double.NaN)
             if (v.isNaN()) null
-            else TidePoint(Instant.parse(o.getString("dateTime")).epochSecond, v + CD_BELOW_ODN)
+            else TidePoint(Instant.parse(o.getString("dateTime")).epochSecond, v + cdOffset)
         }.sortedBy { it.t }
     }
 }
@@ -53,10 +57,11 @@ object PooleGauge {
 /**
  * Hourly MSL pressure and 10 m wind at Bournemouth Airport from Open-Meteo
  * (free, no key): recent past plus 7-day forecast, used to drive the surge model.
+ * Other gauges use the same call at their own position, for display only.
  */
 object BournemouthWeather {
-    fun fetch(pastDays: Int = 14, forecastDays: Int = 14): Map<Long, Weather> {
-        val url = "https://api.open-meteo.com/v1/forecast?latitude=50.78&longitude=-1.8425" +
+    fun fetch(pastDays: Int = 14, forecastDays: Int = 14, lat: Double = 50.78, lon: Double = -1.8425): Map<Long, Weather> {
+        val url = "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon" +
             "&hourly=pressure_msl,wind_speed_10m,wind_direction_10m&wind_speed_unit=ms" +
             "&past_days=$pastDays&forecast_days=$forecastDays&timezone=GMT"
         val h = JSONObject(get(url)).getJSONObject("hourly")
@@ -95,6 +100,20 @@ object Ukho {
         return best.getString("Id") to best.getString("Name")
     }
 
+    /** The UKHO station nearest to a gauge, from the station list's GeoJSON points. */
+    fun findNearestStation(key: String, lat: Double, lon: Double): Pair<String, String> {
+        val features = JSONObject(get("$BASE/Stations", mapOf("Ocp-Apim-Subscription-Key" to key)))
+            .getJSONArray("features")
+        val cosLat = kotlin.math.cos(Math.toRadians(lat))
+        val best = (0 until features.length()).map { features.getJSONObject(it) }.minByOrNull { f ->
+            val c = f.getJSONObject("geometry").getJSONArray("coordinates")
+            val dx = (c.getDouble(0) - lon) * cosLat; val dy = c.getDouble(1) - lat
+            dx * dx + dy * dy
+        } ?: error("UKHO station list is empty")
+        val p = best.getJSONObject("properties")
+        return p.getString("Id") to p.getString("Name")
+    }
+
     fun events(key: String, stationId: String): List<TidePoint> {
         val arr = JSONArray(get("$BASE/Stations/$stationId/TidalEvents?duration=7",
             mapOf("Ocp-Apim-Subscription-Key" to key)))
@@ -116,9 +135,9 @@ object Ukho {
 object WorldTides {
     class Result(val heights: List<TidePoint>, val station: String?)
 
-    fun heights(key: String, startEpoch: Long, days: Int = 7): Result {
+    fun heights(key: String, startEpoch: Long, days: Int = 7, lat: Double = 50.7139, lon: Double = -1.9876): Result {
         val url = "https://www.worldtides.info/api/v3?heights&start=$startEpoch&length=${days * 86400}" +
-            "&step=600&lat=50.7139&lon=-1.9876&stationDistance=15&datum=CD&key=" + java.net.URLEncoder.encode(key, "UTF-8")
+            "&step=600&lat=$lat&lon=$lon&stationDistance=15&datum=CD&key=" + java.net.URLEncoder.encode(key, "UTF-8")
         val o = JSONObject(get(url))
         if (o.optInt("status", 200) != 200) error(o.optString("error", "WorldTides error"))
         val h = o.getJSONArray("heights")

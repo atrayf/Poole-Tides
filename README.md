@@ -42,6 +42,28 @@ The fitted pressure response is −0.97 cm/hPa, close to the theoretical inverse
 
 In the app, the surge term uses Open-Meteo's free hourly pressure and wind for Bournemouth Airport: the past 3 days and a 7-day forecast. Outside that window the model curve is astronomical only.
 
+## Other South Coast gauges (`model/fit_gauges.py`)
+
+Tap the gauge name at the top of the screen to pick another gauge: 29 Environment Agency
+tide gauges from the Isles of Scilly to Dover. For each one the app shows the EA readings,
+a harmonic prediction (UTide fit to a year of the EA daily archive, Dec 2025 to Dec 2026, no
+weather), and UKHO (nearest UKHO station to the gauge) or WorldTides at the gauge's position.
+
+- Chart datum: the National Tide Gauge Network gauges (St Mary's, Newlyn, Devonport,
+  Weymouth, Bournemouth, Portsmouth, Newhaven, Dover) have an EA measure in metres above
+  chart datum, so the offset is exact; Southampton uses the NTSLF published value. Elsewhere
+  it is estimated as the fitted LAT plus the gap between published datum and fitted LAT at
+  the network gauges either side (0 to 0.4 m), so it may be out by 10 to 20 cm.
+- Gauges that dry out at low water (Kingsbridge, Teignmouth, Exmouth, West Bay, Beaulieu,
+  Eling) have their bed-level readings masked in the fit and in the app.
+- Left out: Ryde and Langstone (no archive data), Chiswell (Chesil beach, its readings
+  fit badly), river gauges (Wareham, Lewes, Newport IoW).
+- The app does not ship a table per gauge: `harmonic_args.bin` holds each constituent's
+  nodal factor and astronomical argument for every day 2026 to 2031, shared by all gauges,
+  and `gauges.json` holds each gauge's amplitudes and phases (`Gauges.kt` sums them). The
+  script checks this against UTide itself (under 1 mm) and writes `gauges_expected.csv` for
+  the Kotlin unit test. Fit statistics are in `model/gauges_report.json`.
+
 ## UKHO key
 
 Sign up free at the ADMIRALTY Developer Portal (https://developer.admiralty.co.uk, start-up guide at https://developer.admiralty.co.uk/docs/startup). Subscribe to "UK Tidal API – Discovery", then paste the primary key into the app's Settings. The key stays on the phone. The Discovery tier gives 7 days of high and low waters (no intermediate heights). The app uses UKHO station 0036A "POOLE HARBOUR" (at Poole Quay) rather than 0036 "Poole (Entrance)".
