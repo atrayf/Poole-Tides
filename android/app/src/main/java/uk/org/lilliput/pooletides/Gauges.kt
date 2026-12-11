@@ -15,6 +15,8 @@ import kotlin.math.cos
 class Gauge(
     val id: String,
     val name: String,
+    /** Section of the gauge list, e.g. "South coast" or "Scotland". */
+    val region: String,
     val lat: Double,
     val lon: Double,
     val measure: String,
@@ -43,7 +45,7 @@ object GaugeCatalog {
             val o = a.getJSONObject(i)
             val c = o.getJSONArray("constituents")
             Gauge(
-                id = o.getString("id"), name = o.getString("name"),
+                id = o.getString("id"), name = o.getString("name"), region = o.optString("region", "Other"),
                 lat = o.getDouble("lat"), lon = o.getDouble("lon"),
                 measure = o.getString("measure"),
                 cdOffset = o.getDouble("cdOffset"), cdSource = o.getString("cdSource"),
@@ -56,7 +58,7 @@ object GaugeCatalog {
         }
     }
 
-    /** All gauges, west to east, as listed in assets/gauges.json. */
+    /** All gauges, clockwise round Great Britain from Scilly, as listed in assets/gauges.json. */
     fun all(ctx: Context): List<Gauge> = cached ?: parse(
         ctx.assets.open("gauges.json").bufferedReader().readText()
     ).also { cached = it }

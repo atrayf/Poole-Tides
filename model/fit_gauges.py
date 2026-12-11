@@ -36,37 +36,84 @@ REF_LAT = 51.0                       # latitude for the shared nodal table (effe
 TABLE_FROM, TABLE_YEARS = pd.Timestamp("2026-01-01", tz="UTC"), 6
 ROOT = "http://environment.data.gov.uk/flood-monitoring/id/measures/"
 
-# id, name shown in the app, level measure (m AOD), optional chart-datum measure, lat, lon, region
+# id, name shown in the app, level measure (m AOD), optional chart-datum measure, lat, lon, region.
+# Listed clockwise round Great Britain from the Isles of Scilly; the app keeps this order.
 GAUGES = [
-    ("E72339", "St Mary's, Scilly", "E72339-level-tidal_level-Mean-15_min-mAOD", "E72324-level-tidal_level-Mean-15_min-m", 49.9179, -6.3172),
-    ("E72239", "Newlyn", "E72239-level-tidal_level-Mean-15_min-mAOD", "E72224-level-tidal_level-Mean-15_min-m", 50.1030, -5.5428),
-    ("48184", "Fowey", "48184-level-tidal_level-i-15_min-mAOD", None, 50.3361, -4.6336),
-    ("E72139", "Plymouth (Devonport)", "E72139-level-tidal_level-Mean-15_min-mAOD", "E72124-level-tidal_level-Mean-15_min-m", 50.3684, -4.1852),
-    ("46163", "Salcombe", "46163-level-tidal_level-i-15_min-mAOD", None, 50.2355, -3.7676),
-    ("46164", "Kingsbridge", "46164-level-tidal_level-i-15_min-mAOD", None, 50.2770, -3.7723),
-    ("46154", "Dartmouth", "46154-level-tidal_level-i-15_min-mAOD", None, 50.3512, -3.5772),
-    ("TORQ", "Torquay", "TORQ-level-tidal_level-i-15_min-mAOD", None, 50.4582, -3.5251),
-    ("46121", "Teignmouth", "46121-level-tidal_level-i-15_min-mAOD", None, 50.5443, -3.4991),
-    ("45127", "Exmouth", "45127-level-tidal_level-i-15_min-mAOD", None, 50.6168, -3.4242),
-    ("44105", "West Bay", "44105-level-tidal_level-i-15_min-mAOD", None, 50.7116, -2.7628),
-    ("E72039", "Weymouth", "E72039-level-tidal_level-Mean-15_min-mAOD", "E72024-level-tidal_level-Mean-15_min-m", 50.6085, -2.4479),
-    ("44106", "Portland", "44106-level-tidal_level-i-15_min-mAOD", None, 50.5699, -2.4410),
-    ("E71939", "Bournemouth", "E71939-level-tidal_level-Mean-15_min-mAOD", "E71924-level-tidal_level-Mean-15_min-m", 50.7143, -1.8749),
-    ("43106", "Christchurch", "43106-level-tidal_level-i-15_min-mAOD", None, 50.7303, -1.7734),
-    ("E14521", "Lymington", "E14521-level-tidal_level-i-15_min-mAOD", None, 50.7636, -1.5377),
-    ("E14980", "Yarmouth, IoW", "E14980-level-tidal_level-i-15_min-mAOD", None, 50.7053, -1.5030),
-    ("E14330", "Beaulieu", "E14330-level-tidal_level-i-15_min-mAOD", None, 50.8190, -1.4508),
-    ("E14111", "Eling", "E14111-level-tidal_level-i-15_min-mAOD", None, 50.9110, -1.4820),
-    ("E12660", "Southampton (Woolston)", "E12660-level-tidal_level-i-15_min-mAOD", None, 50.8901, -1.3880),
-    ("E12672", "Hamble", "E12672-level-tidal_level-i-15_min-mAOD", None, 50.8487, -1.3073),
-    ("E15040", "Cowes", "E15040-level-tidal_level-i-15_min-mAOD", None, 50.7633, -1.2967),
-    ("E71839", "Portsmouth", "E71839-level-tidal_level-Mean-15_min-mAOD", "E71824-level-tidal_level-Mean-15_min-m", 50.8023, -1.1112),
-    ("E14993", "Bembridge", "E14993-level-tidal_level-i-15_min-mAOD", None, 50.6936, -1.1080),
-    ("E8980", "Shoreham", "E8980-level-tidal_level-i-15_min-mAOD", None, 50.8288, -0.2488),
-    ("E71739", "Newhaven", "E71739-level-tidal_level-Mean-15_min-mAOD", "E71724-level-tidal_level-Mean-15_min-m", 50.7818, 0.0570),
-    ("E7290", "Pevensey", "E7290-level-tidal_level-i-15_min-mAOD", None, 50.8147, 0.3571),
-    ("E6415", "Rye Harbour", "E6415-level-tidal_level-i-15_min-mAOD", None, 50.9474, 0.7348),
-    ("E71639", "Dover", "E71639-level-tidal_level-Mean-15_min-mAOD", "E71624-level-tidal_level-Mean-15_min-m", 51.1144, 1.3226),
+    ("E72339", "St Mary's, Scilly", "E72339-level-tidal_level-Mean-15_min-mAOD", "E72324-level-tidal_level-Mean-15_min-m", 49.9179, -6.3172, "South coast"),
+    ("E72239", "Newlyn", "E72239-level-tidal_level-Mean-15_min-mAOD", "E72224-level-tidal_level-Mean-15_min-m", 50.1030, -5.5428, "South coast"),
+    ("48184", "Fowey", "48184-level-tidal_level-i-15_min-mAOD", None, 50.3361, -4.6336, "South coast"),
+    ("E72139", "Plymouth (Devonport)", "E72139-level-tidal_level-Mean-15_min-mAOD", "E72124-level-tidal_level-Mean-15_min-m", 50.3684, -4.1852, "South coast"),
+    ("46163", "Salcombe", "46163-level-tidal_level-i-15_min-mAOD", None, 50.2355, -3.7676, "South coast"),
+    ("46164", "Kingsbridge", "46164-level-tidal_level-i-15_min-mAOD", None, 50.2770, -3.7723, "South coast"),
+    ("46154", "Dartmouth", "46154-level-tidal_level-i-15_min-mAOD", None, 50.3512, -3.5772, "South coast"),
+    ("TORQ", "Torquay", "TORQ-level-tidal_level-i-15_min-mAOD", None, 50.4582, -3.5251, "South coast"),
+    ("46121", "Teignmouth", "46121-level-tidal_level-i-15_min-mAOD", None, 50.5443, -3.4991, "South coast"),
+    ("45127", "Exmouth", "45127-level-tidal_level-i-15_min-mAOD", None, 50.6168, -3.4242, "South coast"),
+    ("44105", "West Bay", "44105-level-tidal_level-i-15_min-mAOD", None, 50.7116, -2.7628, "South coast"),
+    ("E72039", "Weymouth", "E72039-level-tidal_level-Mean-15_min-mAOD", "E72024-level-tidal_level-Mean-15_min-m", 50.6085, -2.4479, "South coast"),
+    ("44106", "Portland", "44106-level-tidal_level-i-15_min-mAOD", None, 50.5699, -2.4410, "South coast"),
+    ("E71939", "Bournemouth", "E71939-level-tidal_level-Mean-15_min-mAOD", "E71924-level-tidal_level-Mean-15_min-m", 50.7143, -1.8749, "South coast"),
+    ("43106", "Christchurch", "43106-level-tidal_level-i-15_min-mAOD", None, 50.7303, -1.7734, "South coast"),
+    ("E14521", "Lymington", "E14521-level-tidal_level-i-15_min-mAOD", None, 50.7636, -1.5377, "South coast"),
+    ("E14980", "Yarmouth, IoW", "E14980-level-tidal_level-i-15_min-mAOD", None, 50.7053, -1.5030, "South coast"),
+    ("E14330", "Beaulieu", "E14330-level-tidal_level-i-15_min-mAOD", None, 50.8190, -1.4508, "South coast"),
+    ("E14111", "Eling", "E14111-level-tidal_level-i-15_min-mAOD", None, 50.9110, -1.4820, "South coast"),
+    ("E12660", "Southampton (Woolston)", "E12660-level-tidal_level-i-15_min-mAOD", None, 50.8901, -1.3880, "South coast"),
+    ("E12672", "Hamble", "E12672-level-tidal_level-i-15_min-mAOD", None, 50.8487, -1.3073, "South coast"),
+    ("E15040", "Cowes", "E15040-level-tidal_level-i-15_min-mAOD", None, 50.7633, -1.2967, "South coast"),
+    ("E71839", "Portsmouth", "E71839-level-tidal_level-Mean-15_min-mAOD", "E71824-level-tidal_level-Mean-15_min-m", 50.8023, -1.1112, "South coast"),
+    ("E14993", "Bembridge", "E14993-level-tidal_level-i-15_min-mAOD", None, 50.6936, -1.1080, "South coast"),
+    ("E8980", "Shoreham", "E8980-level-tidal_level-i-15_min-mAOD", None, 50.8288, -0.2488, "South coast"),
+    ("E71739", "Newhaven", "E71739-level-tidal_level-Mean-15_min-mAOD", "E71724-level-tidal_level-Mean-15_min-m", 50.7818, 0.0570, "South coast"),
+    ("E7290", "Pevensey", "E7290-level-tidal_level-i-15_min-mAOD", None, 50.8147, 0.3571, "South coast"),
+    ("E6415", "Rye Harbour", "E6415-level-tidal_level-i-15_min-mAOD", None, 50.9474, 0.7348, "South coast"),
+    ("E71639", "Dover", "E71639-level-tidal_level-Mean-15_min-mAOD", "E71624-level-tidal_level-Mean-15_min-m", 51.1144, 1.3226, "South coast"),
+    ("E71539", "Sheerness", "E71539-level-tidal_level-Mean-15_min-mAOD", "E71524-level-tidal_level-Mean-15_min-m", 51.4456, 0.7434, "Thames and Kent"),
+    ("0019", "Southend", "0019-level-tidal_level-i-15_min-mAOD", None, 51.5145, 0.7233, "Thames and Kent"),
+    ("0020", "Tilbury", "0020-level-tidal_level-i-15_min-mAOD", None, 51.4567, 0.3350, "Thames and Kent"),
+    ("0007", "London (Tower Pier)", "0007-level-tidal_level-i-15_min-mAOD", None, 51.5068, -0.0787, "Thames and Kent"),
+    ("E71439", "Harwich", "E71439-level-tidal_level-Mean-15_min-mAOD", "E71424-level-tidal_level-Mean-15_min-m", 51.9480, 1.2921, "East of England"),
+    ("E24861", "Clacton Pier", "E24861-level-tidal_level-i-15_min-mAOD", None, 51.7848, 1.1570, "East of England"),
+    ("E24826", "Orford Ness", "E24826-level-tidal_level-i-15_min-mAOD", None, 52.0895, 1.5407, "East of England"),
+    ("E42196", "Southwold", "E42196-level-tidal_level-i-15_min-mAOD", None, 52.3158, 1.6701, "East of England"),
+    ("E70039", "Lowestoft", "E70039-level-tidal_level-Mean-15_min-mAOD", "E70024-level-tidal_level-Mean-15_min-m", 52.4731, 1.7501, "East of England"),
+    ("E41137", "Great Yarmouth", "E41137-level-tidal_level-i-15_min-mAOD", None, 52.5719, 1.7384, "East of England"),
+    ("E71239", "Cromer", "E71239-level-tidal_level-Mean-15_min-mAOD", "E71224-level-tidal_level-Mean-15_min-m", 52.9343, 1.3016, "East of England"),
+    ("L3370", "Spurn Point", "L3370-level-tidal_level-i-15_min-mAOD", None, 53.5779, 0.1070, "North East England"),
+    ("E71139", "Immingham", "E71139-level-tidal_level-Mean-15_min-mAOD", "E71124-level-tidal_level-Mean-15_min-m", 53.6302, -0.1874, "North East England"),
+    ("E71039", "Whitby", "E71039-level-tidal_level-Mean-15_min-mAOD", "E71024-level-tidal_level-Mean-15_min-m", 54.4900, -0.6146, "North East England"),
+    ("L3901", "Tees Dock", "L3901-level-tidal_level-i-15_min-mAOD", None, 54.6038, -1.1608, "North East England"),
+    ("E70939", "North Shields", "E70939-level-tidal_level-Mean-15_min-mAOD", "E70924-level-tidal_level-Mean-15_min-m", 55.0074, -1.4398, "North East England"),
+    ("022999", "Blyth", "022999-level-tidal_level-i-15_min-mAOD", None, 55.1286, -1.4950, "North East England"),
+    ("021999", "Berwick", "021999-level-tidal_level-i-15_min-mAOD", None, 55.7671, -2.0051, "North East England"),
+    ("E70839", "Leith", "E70839-level-tidal_level-Mean-15_min-mAOD", "E70824-level-tidal_level-Mean-15_min-m", 55.9898, -3.1817, "Scotland"),
+    ("E70739", "Aberdeen", "E70739-level-tidal_level-Mean-15_min-mAOD", "E70724-level-tidal_level-Mean-15_min-m", 57.1441, -2.0801, "Scotland"),
+    ("E70639", "Wick", "E70639-level-tidal_level-Mean-15_min-mAOD", "E70624-level-tidal_level-Mean-15_min-m", 58.4410, -3.0863, "Scotland"),
+    ("E74439", "Lerwick, Shetland", "E74439-level-tidal_level-Mean-15_min-mAOD", "E74424-level-tidal_level-Mean-15_min-m", 60.1540, -1.1403, "Scotland"),
+    ("E70339", "Kinlochbervie", "E70339-level-tidal_level-Mean-15_min-mAOD", "E70324-level-tidal_level-Mean-15_min-m", 58.4567, -5.0502, "Scotland"),
+    ("E74339", "Stornoway", "E74339-level-tidal_level-Mean-15_min-mAOD", "E74324-level-tidal_level-Mean-15_min-m", 58.2078, -6.3890, "Scotland"),
+    ("E70439", "Ullapool", "E70439-level-tidal_level-Mean-15_min-mAOD", "E70424-level-tidal_level-Mean-15_min-m", 57.8953, -5.1579, "Scotland"),
+    ("E74239", "Tobermory", "E74239-level-tidal_level-Mean-15_min-mAOD", "E74224-level-tidal_level-Mean-15_min-m", 56.6231, -6.0642, "Scotland"),
+    ("E74039", "Millport", "E74039-level-tidal_level-Mean-15_min-mAOD", "E74024-level-tidal_level-Mean-15_min-m", 55.7498, -4.9063, "Scotland"),
+    ("E73739", "Portpatrick", "E73739-level-tidal_level-Mean-15_min-mAOD", "E73724-level-tidal_level-Mean-15_min-m", 54.8425, -5.1200, "Scotland"),
+    ("E73839", "Bangor", "E73839-level-tidal_level-Mean-15_min-mAOD", "E73824-level-tidal_level-Mean-15_min-m", 54.6652, -5.6704, "Northern Ireland"),
+    ("E73939", "Portrush", "E73939-level-tidal_level-Mean-15_min-mAOD", "E73924-level-tidal_level-Mean-15_min-m", 55.2011, -6.6512, "Northern Ireland"),
+    ("E73639", "Workington", "E73639-north_west-level-tidal_level-Mean-15_min-mAOD", "E73624-level-tidal_level-Mean-15_min-m", 54.6507, -3.5672, "North West England and Isle of Man"),
+    ("E73539", "Port Erin, Isle of Man", "E73539-level-tidal_level-Mean-15_min-mAOD", "E73524-level-tidal_level-Mean-15_min-m", 54.0854, -4.7681, "North West England and Isle of Man"),
+    ("E73439", "Heysham", "E73439-north_west-level-tidal_level-Mean-15_min-mAOD", "E73424-level-tidal_level-Mean-15_min-m", 54.0318, -2.9203, "North West England and Isle of Man"),
+    ("E70139", "Liverpool", "E70139-north_west-level-tidal_level-Mean-15_min-mAOD", "E70124-level-tidal_level-Mean-15_min-m", 53.4497, -3.0180, "North West England and Isle of Man"),
+    ("E73339", "Llandudno", "E73339-level-tidal_level-Mean-15_min-mAOD", "E73324-level-tidal_level-Mean-15_min-m", 53.3316, -3.8252, "Wales"),
+    ("E70539", "Holyhead", "E70539-level-tidal_level-Mean-15_min-mAOD", "E70524-level-tidal_level-Mean-15_min-m", 53.3139, -4.6204, "Wales"),
+    ("E73239", "Barmouth", "E73239-level-tidal_level-Mean-15_min-mAOD", "E73224-level-tidal_level-Mean-15_min-m", 52.7193, -4.0450, "Wales"),
+    ("E73139", "Fishguard", "E73139-level-tidal_level-Mean-15_min-mAOD", "E73124-level-tidal_level-Mean-15_min-m", 52.0132, -4.9837, "Wales"),
+    ("E73039", "Milford Haven", "E73039-level-tidal_level-Mean-15_min-mAOD", "E73024-level-tidal_level-Mean-15_min-m", 51.7074, -5.0518, "Wales"),
+    ("E72939", "Mumbles", "E72939-level-tidal_level-Mean-15_min-mAOD", "E72924-level-tidal_level-Mean-15_min-m", 51.5700, -3.9754, "Wales"),
+    ("E72839", "Newport", "E72839-level-tidal_level-Mean-15_min-mAOD", "E72824-level-tidal_level-Mean-15_min-m", 51.5500, -2.9874, "Wales"),
+    ("E72639", "Avonmouth", "E72639-level-tidal_level-Mean-15_min-mAOD", "E72624-level-tidal_level-Mean-15_min-m", 51.5000, -2.7285, "Bristol Channel, north Devon and Cornwall"),
+    ("E72539", "Hinkley Point", "E72539-level-tidal_level-Mean-15_min-mAOD", "E72524-level-tidal_level-Mean-15_min-m", 51.2106, -3.1313, "Bristol Channel, north Devon and Cornwall"),
+    ("51103", "Minehead", "51103-level-tidal_level-i-15_min-mAOD", None, 51.2139, -3.4744, "Bristol Channel, north Devon and Cornwall"),
+    ("E72439", "Ilfracombe", "E72439-level-tidal_level-Mean-15_min-mAOD", "E72424-level-tidal_level-Mean-15_min-m", 51.2111, -4.1124, "Bristol Channel, north Devon and Cornwall"),
+    ("48160", "St Ives", "48160-level-tidal_level-i-15_min-mAOD", None, 50.2152, -5.4764, "Bristol Channel, north Devon and Cornwall"),
 ]
 # Published chart datum for gauges the EA has no chart-datum measure for (NTSLF datum table)
 OFFICIAL_CD = {"E12660": (2.74, "NTSLF datum table (Southampton)")}
@@ -125,7 +172,7 @@ def fit(h, lat):
 
 out, report, anchors = [], [], []
 all_names = set()
-for gid, name, meas, cdm, lat, lon in GAUGES:
+for gid, name, meas, cdm, lat, lon, region in GAUGES:
     if meas not in series:
         report.append({"id": gid, "name": name, "skip": "no data"}); continue
     s, dry = qc(series[meas])
@@ -159,9 +206,9 @@ for gid, name, meas, cdm, lat, lon in GAUGES:
         report.append(rep); continue
     report.append(rep)
     if cd_src != "pending":
-        anchors.append((lon, cd + lat_aod))
+        anchors.append((lat, lon, cd + lat_aod))
     all_names.update(coef.name)
-    out.append({"id": gid, "name": name, "lat": lat, "lon": lon,
+    out.append({"id": gid, "name": name, "region": region, "lat": lat, "lon": lon,
                 "measure": meas, "cdOffset": cd, "cdSource": cd_src,
                 "dryingBelow": dry,
                 "rms": round(rms, 3),
@@ -173,14 +220,16 @@ for gid, name, meas, cdm, lat, lon in GAUGES:
 
 # Chart datum for the rest. UK chart datum was set near LAT decades ago and sea level has
 # risen since, so at the National Network gauges it sits 0-0.4 m below the LAT of a fit to
-# today's data. Carry that gap over to the local gauges, interpolated along the coast from
-# the network gauges either side, and round to the centimetre.
-anchors.sort()
-ax, ay = np.array([a[0] for a in anchors]), np.array([a[1] for a in anchors])
-print("network gauges: chart datum below fitted LAT:", [f"{x:.2f}:{y:.2f}" for x, y in anchors])
+# today's data. Carry that gap over to the local gauges, weighting the two nearest network
+# gauges by inverse distance, and round to the centimetre.
+print("network gauges: chart datum below fitted LAT:", [f"{a[0]:.1f},{a[1]:.1f}:{a[2]:.2f}" for a in anchors])
+def gap_at(lat, lon):
+    dist = sorted((np.hypot((a[1] - lon) * np.cos(np.radians(lat)), a[0] - lat), a[2]) for a in anchors)[:2]
+    w = [1 / max(d, 1e-3) for d, _ in dist]
+    return sum(wi * v for wi, (_, v) in zip(w, dist)) / sum(w)
 for g in out:
     if g["cdSource"] == "pending":
-        d = float(np.interp(g["lon"], ax, ay))
+        d = float(gap_at(g["lat"], g["lon"]))
         g["cdOffset"] = round(-g["_lat_aod"] + d, 2)
         g["cdSource"] = f"approximate: fitted LAT + {d:.2f} m (from nearby network gauges)"
         next(r for r in report if r["id"] == g["id"])["cd_offset"] = g["cdOffset"]

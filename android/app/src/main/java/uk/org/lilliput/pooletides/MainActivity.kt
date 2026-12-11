@@ -88,11 +88,21 @@ const val UKHO_KEEP_S = 24 * 3600L
 
 class TidesViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("poole_tides", Context.MODE_PRIVATE)
-    private val astro = AstroTable(app.assets.open("poole_astro_10min.bin").readBytes())
-    private val surge = SurgeModel(app.assets.open("surge_model.json").bufferedReader().readText())
+    // loaded on first use, which is on a background thread (publish), never at start-up on the main thread
+    private val astro by lazy { AstroTable(app.assets.open("poole_astro_10min.bin").readBytes()) }
+    private val surge by lazy { SurgeModel(app.assets.open("surge_model.json").bufferedReader().readText()) }
     private val harmonicArgs by lazy { HarmonicArgs.load(app) }
     val gauges: List<Gauge> by lazy { GaugeCatalog.all(app) }
     var state by mutableStateOf(UiState()); private set
+
+    /** Gauges starred in the picker, shown in its Favourites section. */
+    var favourites by mutableStateOf(prefs.getString("favourites", "")!!.split(",").filter { it.isNotBlank() }.toSet())
+        private set
+
+    fun toggleFavourite(id: String) {
+        favourites = if (id in favourites) favourites - id else favourites + id
+        prefs.edit().putString("favourites", favourites.joinToString(",")).apply()
+    }
 
     /** Gauge chosen in the picker: POOLE_ID or an EA gauge id from gauges.json. */
     var gaugeId: String
@@ -271,6 +281,8 @@ class TidesViewModel(app: Application) : AndroidViewModel(app) {
     fun refresh() {
         refreshJob?.cancel()
         refreshJob = viewModelScope.launch {
+            // read the gauge list off the main thread before anything asks which gauge is chosen
+            withContext(Dispatchers.IO) { gauges.size }
             val src = effectiveSource
             val g = gauge
             val keys = arrayOf(ukhoKey, worldTidesKey)
@@ -498,7 +510,8 @@ fun TidesScreen(vm: TidesViewModel = viewModel(), onFlow: () -> Unit = {}) {
         title = { Text("High and low waters – " + dayStart.format(DateTimeFormatter.ofPattern("EEE d MMM"))) },
         text = { Column(Modifier.verticalScroll(rememberScrollState())) { HighLowTable(s, from, to) } },
         confirmButton = { TextButton(onClick = { showTable = false }) { Text("Close") } })
-    if (showPicker) GaugePicker(vm.gauges, s.gauge?.id ?: POOLE_ID, onDismiss = { showPicker = false }) {
+    if (showPicker) GaugePicker(vm.gauges, s.gauge?.id ?: POOLE_ID, vm.favourites, vm::toggleFavourite,
+        onDismiss = { showPicker = false }) {
         showPicker = false
         if (it != vm.gaugeId) vm.gaugeId = it
     }
@@ -877,7 +890,7 @@ fun AboutDialog(onClose: () -> Unit) {
                 Text("Tide heights for Poole Quay: the Environment Agency gauge, our own prediction from 17 years " +
                     "of gauge readings corrected for Bournemouth Airport pressure and wind, and a third curve from " +
                     "UKHO, the ADMIRALTY tide tables or WorldTides. Tap the gauge name at the top to switch to another " +
-                    "South Coast gauge, from the Isles of Scilly to Dover.", fontSize = 14.sp)
+                    "UK tide gauge, and star the ones you use in Favourites.", fontSize = 14.sp)
                 Spacer(Modifier.height(12.dp))
                 Text("Contact", fontWeight = FontWeight.Bold, fontSize = 14.sp)
                 Text(CONTACT_EMAIL, fontSize = 14.sp, color = MaterialTheme.colorScheme.primary,
@@ -900,6 +913,9 @@ fun AboutDialog(onClose: () -> Unit) {
                 Spacer(Modifier.height(12.dp))
                 Text("Data: Environment Agency, Open-Meteo, UK Hydrographic Office (ADMIRALTY), WorldTides and NOAA.",
                     fontSize = 12.sp, color = muted)
+                Spacer(Modifier.height(6.dp))
+                Text("Tidal flow map: $COPERNICUS_CREDIT Map © OpenStreetMap contributors, seamarks OpenSeaMap (CC BY-SA). " +
+                    "Coastline: Natural Earth.", fontSize = 12.sp, color = muted)
                 Text("Data sources and credits ›", fontSize = 14.sp, color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.clickable { showCredits = true }.padding(vertical = 6.dp))
                 Text("Privacy policy ›", fontSize = 14.sp, color = MaterialTheme.colorScheme.primary,
@@ -1075,38 +1091,91 @@ fun SettingsDialog(ukho: String, worldTides: String, source: String, errors: Lis
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
 }
 
-/** The gauge list: Poole Quay first, then the other gauges along the coast, west to east. */
+/**
+ * The gauge list: a search box, Favourites (starred gauges), Poole Quay, then every other
+ * gauge by region, clockwise round Great Britain from Scilly. Tap ☆ to star a gauge.
+ */
 @Composable
-fun GaugePicker(gauges: List<Gauge>, selected: String, onDismiss: () -> Unit, onPick: (String) -> Unit) {
+fun GaugePicker(gauges: List<Gauge>, selected: String, favourites: Set<String>, onToggleFavourite: (String) -> Unit,
+                onDismiss: () -> Unit, onPick: (String) -> Unit) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    var query by remember { mutableStateOf("") }
+    var mapView by remember { mutableStateOf(false) }
+    val pooleDetail = "Full Poole Tides model with Bournemouth weather"
+    fun detail(g: Gauge) = "Fit ±%.0f cm".format(g.rms * 100) +
+        (if (g.datumApproximate) " · chart datum estimated" else "") +
+        (if (g.dryingBelow != null) " · dries at low water" else "")
+    @Composable fun Header(t: String) {
+        Text(t, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = muted,
+            modifier = Modifier.padding(top = 10.dp, bottom = 2.dp))
+    }
     @Composable fun Item(id: String, name: String, detail: String) {
         val sel = id == selected
-        Column(Modifier.fillMaxWidth().clickable { onPick(id) }
-            .background(if (sel) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent)
-            .padding(horizontal = 8.dp, vertical = 6.dp)) {
-            Text(name, fontSize = 15.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
-                color = if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-            Text(detail, fontSize = 11.sp, color = muted, lineHeight = 13.sp)
+        val fav = id in favourites
+        Row(Modifier.fillMaxWidth()
+            .background(if (sel) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent),
+            verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).clickable { onPick(id) }.padding(horizontal = 8.dp, vertical = 6.dp)) {
+                Text(name, fontSize = 15.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
+                    color = if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                Text(detail, fontSize = 11.sp, color = muted, lineHeight = 13.sp)
+            }
+            Text(if (fav) "★" else "☆", fontSize = 22.sp,
+                color = if (fav) Color(0xFFFFCA28) else muted,
+                modifier = Modifier.clickable { onToggleFavourite(id) }.padding(horizontal = 10.dp, vertical = 6.dp))
         }
     }
     AlertDialog(onDismissRequest = onDismiss,
-        title = { Text("Tide gauge") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Item(POOLE_ID, "Poole Quay", "Full Poole Tides model with Bournemouth weather")
-                Spacer(Modifier.height(8.dp))
-                Text("South coast, west to east", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = muted)
-                gauges.forEach { g ->
-                    Item(g.id, g.name, "Fit ±%.0f cm".format(g.rms * 100) +
-                        (if (g.datumApproximate) " · chart datum estimated" else "") +
-                        (if (g.dryingBelow != null) " · dries at low water" else ""))
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Tide gauge", Modifier.weight(1f))
+                // list or map
+                listOf(false to "List", true to "Map").forEach { (m, label) ->
+                    if (mapView == m) Button(onClick = {}, contentPadding = PaddingValues(horizontal = 12.dp)) { Text(label) }
+                    else OutlinedButton(onClick = { mapView = m }, contentPadding = PaddingValues(horizontal = 12.dp)) { Text(label) }
+                    Spacer(Modifier.width(4.dp))
                 }
-                Spacer(Modifier.height(8.dp))
-                Text("Each gauge shows its Environment Agency readings, a prediction from harmonics fitted to a " +
-                    "year of those readings, and UKHO or WorldTides for the nearest port if you have a key. " +
-                    "Chart datum comes from the National Tide Gauge Network where there is one; elsewhere it is " +
-                    "estimated from the fit and the network gauges nearby, so it may be out by 10–20 cm.",
-                    fontSize = 11.sp, color = muted, lineHeight = 13.sp)
+            }
+        },
+        text = {
+            if (mapView) Column {
+                GaugeMap(gauges, selected, favourites, Modifier.fillMaxWidth().height(440.dp), onPick)
+                Text("Pinch to zoom, tap a dot to choose that gauge. Gold dots are favourites.",
+                    fontSize = 11.sp, color = muted, modifier = Modifier.padding(top = 6.dp))
+            } else Column {
+                OutlinedTextField(query, { query = it }, singleLine = true, label = { Text("Search") },
+                    modifier = Modifier.fillMaxWidth())
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    val q = query.trim()
+                    if (q.isNotEmpty()) {
+                        if ("poole".contains(q, true) || "poole quay".contains(q, true)) Item(POOLE_ID, "Poole Quay", pooleDetail)
+                        val hits = gauges.filter { it.name.contains(q, true) || it.region.contains(q, true) }
+                        hits.forEach { Item(it.id, it.name, "${it.region} · ${detail(it)}") }
+                        if (hits.isEmpty() && !"poole quay".contains(q, true)) Text("No gauge matches \"$q\".", fontSize = 13.sp, color = muted)
+                    } else {
+                        val favs = (listOf(POOLE_ID) + gauges.map { it.id }).filter { it in favourites }
+                        if (favs.isNotEmpty()) {
+                            Header("Favourites")
+                            favs.forEach { id ->
+                                val g = gauges.firstOrNull { it.id == id }
+                                if (g == null) Item(POOLE_ID, "Poole Quay", pooleDetail) else Item(g.id, g.name, detail(g))
+                            }
+                        } else Text("Tap ☆ to add a gauge to Favourites.", fontSize = 12.sp, color = muted,
+                            modifier = Modifier.padding(top = 8.dp))
+                        Header("Poole")
+                        Item(POOLE_ID, "Poole Quay", pooleDetail)
+                        gauges.groupBy { it.region }.forEach { (region, list) ->
+                            Header(region)
+                            list.forEach { Item(it.id, it.name, detail(it)) }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text("Each gauge shows its Environment Agency readings, a prediction from harmonics fitted to a " +
+                        "year of those readings, and UKHO or WorldTides for the nearest port if you have a key. " +
+                        "Chart datum comes from the National Tide Gauge Network where there is one; elsewhere it is " +
+                        "estimated from the fit and the network gauges nearby, so it may be out by 10–20 cm.",
+                        fontSize = 11.sp, color = muted, lineHeight = 13.sp)
+                }
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } })

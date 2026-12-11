@@ -28,11 +28,13 @@ class GaugesTest {
     }
 
     @Test
-    fun catalogRunsWestToEastWithSaneDatums() {
-        assertTrue(gauges.size >= 20)
+    fun catalogIsGroupedByRegionWithSaneDatums() {
+        assertTrue(gauges.size >= 60)
         assertEquals("St Mary's, Scilly", gauges.first().name)
-        assertEquals("Dover", gauges.last().name)
-        for (g in gauges) assertTrue(g.name, g.cdOffset in 0.3..4.0)
+        // regions come in one block each, so the picker can group them in order
+        val regions = gauges.map { it.region }
+        assertEquals(regions.distinct(), regions.zipWithNext().filter { it.first != it.second }.map { it.second }.let { listOf(regions.first()) + it })
+        for (g in gauges) assertTrue(g.name, g.cdOffset in 0.3..7.0)
         // the published network values come straight through
         assertEquals(2.73, gauges.first { it.name == "Portsmouth" }.cdOffset, 1e-9)
         assertEquals(3.67, gauges.first { it.name == "Dover" }.cdOffset, 1e-9)

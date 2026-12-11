@@ -28,20 +28,20 @@ private fun get(url: String, headers: Map<String, String> = emptyMap(), readTime
 
 /** Environment Agency gauge 44232 (POOLE RNLI, by Poole Quay), 15-minute, m AOD. */
 object PooleGauge {
-    fun fetch(sinceEpoch: Long, readTimeoutMs: Int = 30000): List<TidePoint> =
-        EaGauge.fetch("44232-level-1-i-15_min-mAOD", CD_BELOW_ODN, sinceEpoch, readTimeoutMs)
+    fun fetch(sinceEpoch: Long, readTimeoutMs: Int = 30000, retry: Boolean = true): List<TidePoint> =
+        EaGauge.fetch("44232-level-1-i-15_min-mAOD", CD_BELOW_ODN, sinceEpoch, readTimeoutMs, retry)
 }
 
 /** Any Environment Agency tide gauge measure in m AOD; [cdOffset] turns it into metres above chart datum. */
 object EaGauge {
-    fun fetch(measure: String, cdOffset: Double, sinceEpoch: Long, readTimeoutMs: Int = 30000): List<TidePoint> {
+    fun fetch(measure: String, cdOffset: Double, sinceEpoch: Long, readTimeoutMs: Int = 30000, retry: Boolean = true): List<TidePoint> {
         val base = "https://environment.data.gov.uk/flood-monitoring/id/measures/$measure/readings"
         val since = Instant.ofEpochSecond(sinceEpoch).toString()
         // the EA API is sometimes slow to answer: allow 30 s, and try again only if it
         // connected but was slow (not when there is no connection at all)
         val url = "$base?since=$since&_sorted&_limit=5000"
         val body = try { get(url, readTimeoutMs = readTimeoutMs) } catch (e: java.net.SocketTimeoutException) {
-            if (e.message?.contains("connect", ignoreCase = true) == true) throw e
+            if (!retry || e.message?.contains("connect", ignoreCase = true) == true) throw e
             get(url, readTimeoutMs = readTimeoutMs)
         }
         val items = JSONObject(body).getJSONArray("items")

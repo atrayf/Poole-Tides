@@ -42,10 +42,12 @@ The fitted pressure response is −0.97 cm/hPa, close to the theoretical inverse
 
 In the app, the surge term uses Open-Meteo's free hourly pressure and wind for Bournemouth Airport: the past 3 days and a 7-day forecast. Outside that window the model curve is astronomical only.
 
-## Other South Coast gauges (`model/fit_gauges.py`)
+## Other UK gauges (`model/fit_gauges.py`)
 
-Tap the gauge name at the top of the screen to pick another gauge: 29 Environment Agency
-tide gauges from the Isles of Scilly to Dover. For each one the app shows the EA readings,
+Tap the gauge name at the top of the screen to pick another gauge, from a list (with search
+and starred Favourites) or a map: 71 tide gauges round the UK from the EA feed, which
+carries the whole National Tide Gauge Network (Scotland, Wales, Northern Ireland, Isle of Man)
+as well as England's local gauges. For each one the app shows the EA readings,
 a harmonic prediction (UTide fit to a year of the EA daily archive, Dec 2025 to Dec 2026, no
 weather), and UKHO (nearest UKHO station to the gauge) or WorldTides at the gauge's position.
 
@@ -56,7 +58,8 @@ weather), and UKHO (nearest UKHO station to the gauge) or WorldTides at the gaug
   the network gauges either side (0 to 0.4 m), so it may be out by 10 to 20 cm.
 - Gauges that dry out at low water (Kingsbridge, Teignmouth, Exmouth, West Bay, Beaulieu,
   Eling) have their bed-level readings masked in the fit and in the app.
-- Left out: Ryde and Langstone (no archive data), Chiswell (Chesil beach, its readings
+- Left out: Ryde, Langstone, Stornoway, Mumbles, Minehead (no archive data), Avonmouth
+  (fits badly), Queenborough and Padstow (drying creeks), Chiswell (Chesil beach, its readings
   fit badly), river gauges (Wareham, Lewes, Newport IoW).
 - The app does not ship a table per gauge: `harmonic_args.bin` holds each constituent's
   nodal factor and astronomical argument for every day 2026 to 2031, shared by all gauges,
