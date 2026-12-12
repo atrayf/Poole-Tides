@@ -25,13 +25,13 @@ import androidx.compose.ui.unit.sp
 const val PRIVACY_URL = "https://atrayf.github.io/Poole-Tides/privacy.html"
 const val PRIVACY_UPDATED = "9 December 2026"
 
-val PRIVACY_INTRO = "Poole Tides shows tide heights, weather and tidal streams for Poole Harbour. " +
+val PRIVACY_INTRO = "Actual Tides UK shows tide heights, weather and tidal streams for Poole Harbour and tide gauges around the UK. " +
     "This policy explains what the app does with information about you. In short: the app does not " +
     "collect, store or share any personal data, and it has no accounts, adverts, analytics or tracking."
 
 val PRIVACY_SECTIONS: List<Pair<String, List<String>>> = listOf(
     "Personal data" to listOf(
-        "Poole Tides does not ask for your name, email address, location, contacts or any other personal " +
+        "Actual Tides UK does not ask for your name, email address, location, contacts or any other personal " +
             "information. It has no sign-in and no user accounts.",
         "The app contains no advertising, analytics, crash reporting or tracking code, and the developer " +
             "receives no data from the app at all.",
@@ -52,9 +52,10 @@ val PRIVACY_SECTIONS: List<Pair<String, List<String>>> = listOf(
             "below. Each request goes straight from your phone to that service. Like any internet request, " +
             "it reveals your phone's IP address and basic technical details (such as the app version) to " +
             "that service, which handles them under its own privacy policy. None of these requests " +
-            "includes your location: every request asks for data for fixed places in and around Poole.",
-        "Environment Agency flood-monitoring API: readings from the Poole Quay tide gauge. No key is sent.",
-        "Open-Meteo: pressure and wind for Bournemouth Airport. No key is sent.",
+            "includes your location: every request asks for data for fixed places: Poole, the tide gauge you pick in the app's gauge list, or a weather location you choose yourself on the map in Settings (its coordinates go to Open-Meteo and MET Norway; the app never reads your phone's location).",
+        "Environment Agency flood-monitoring API: readings from the Poole Quay tide gauge, or the gauge you pick. No key is sent.",
+        "Open-Meteo: pressure and wind for Bournemouth Airport, the gauge you pick, or your chosen weather location. No key is sent.",
+        "MET Norway (api.met.no): the wind forecast for the gauge you pick, or your chosen weather location. No key is sent; requests name the app, as MET Norway asks.",
         "ADMIRALTY UK Tidal API (UK Hydrographic Office): high and low waters for Poole, only if you " +
             "enter your own UKHO key, which is sent with each request.",
         "WorldTides: tide predictions for Poole, only if you enter your own WorldTides key, which is sent " +
@@ -64,7 +65,7 @@ val PRIVACY_SECTIONS: List<Pair<String, List<String>>> = listOf(
         "The tidal stream data (from the Copernicus Marine Service) and the tide model are built into " +
             "the app, so they need no internet requests.",
         "Links in the app, such as data credits or the contact email address, open in your browser or " +
-            "email app, outside Poole Tides.",
+            "email app, outside Actual Tides UK.",
     ),
     "Permissions" to listOf(
         "The app asks only for internet access and to check whether a network connection is available. " +

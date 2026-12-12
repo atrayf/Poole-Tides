@@ -110,6 +110,6 @@ class MapTiles(ctx: Context) {
 
     companion object {
         private const val WEEK = 7L * 86400 * 1000
-        val USER_AGENT = "PooleTides/${BuildConfig.VERSION_NAME} (Lilliput Sailing Club tides app; https://github.com/atrayf/poole-tides)"
+        val USER_AGENT = "ActualTidesUK/${BuildConfig.VERSION_NAME} (Lilliput Sailing Club tides app; https://github.com/atrayf/poole-tides)"
     }
 }

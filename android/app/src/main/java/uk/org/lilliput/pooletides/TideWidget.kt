@@ -34,22 +34,34 @@ import kotlin.concurrent.thread
  */
 class TideWidget : AppWidgetProvider() {
 
+    /**
+     * Nothing here runs on the main thread: loading the model and drawing can take a moment,
+     * and a slow gauge or weather fetch used to keep the broadcast open past Android's
+     * limit, which shows as "Poole Tides isn't responding". The broadcast is released after
+     * at most [BROADCAST_LIMIT_MS] even if a fetch is still going.
+     */
     override fun onUpdate(ctx: Context, mgr: AppWidgetManager, ids: IntArray) {
-        drawAll(ctx, mgr, ids)
         val pending = goAsync()
+        val done = java.util.concurrent.atomic.AtomicBoolean(false)
+        fun finish() { if (done.compareAndSet(false, true)) pending.finish() }
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ finish() }, BROADCAST_LIMIT_MS)
         thread(name = "tide-widget") {
             try {
-                if (fetch(ctx)) drawAll(ctx, mgr, ids)
-            } finally { pending.finish() }
+                runCatching { drawAll(ctx, mgr, ids) }
+                if (fetch(ctx)) runCatching { drawAll(ctx, mgr, ids) }
+            } finally { finish() }
         }
     }
 
     override fun onAppWidgetOptionsChanged(ctx: Context, mgr: AppWidgetManager, id: Int, newOptions: Bundle) {
-        drawAll(ctx, mgr, intArrayOf(id))
+        val pending = goAsync()
+        thread(name = "tide-widget") { try { runCatching { drawAll(ctx, mgr, intArrayOf(id)) } } finally { pending.finish() } }
     }
 
     companion object {
         private val LONDON = ZoneId.of("Europe/London")
+        /** Well inside the 60 s Android gives a background broadcast. */
+        private const val BROADCAST_LIMIT_MS = 40_000L
         private val HM = DateTimeFormatter.ofPattern("HH:mm")
         private val DAY = DateTimeFormatter.ofPattern("EEE")
         private const val OBS = 0xFF66BB6A.toInt()
@@ -81,7 +93,7 @@ class TideWidget : AppWidgetProvider() {
             val now = Instant.now().epochSecond
             var got = false
             val since = maxOf(now - DAYS_BACK * 86400L, (Store.loadObs(prefs).lastOrNull()?.t ?: 0) - 3600)
-            runCatching { Store.mergeObs(prefs, PooleGauge.fetch(since, readTimeoutMs = 15000)) }.onSuccess { got = true }
+            runCatching { Store.mergeObs(prefs, PooleGauge.fetch(since, readTimeoutMs = 12000, retry = false)) }.onSuccess { got = true }
             if (now - prefs.getLong("widget_wx_at", 0) > 3 * 3600) {
                 runCatching { Store.mergeWeather(prefs, BournemouthWeather.fetch()) }.onSuccess {
                     prefs.edit().putLong("widget_wx_at", now).apply(); got = true
