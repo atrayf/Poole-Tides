@@ -155,11 +155,13 @@ fun redact(msg: String?, vararg keys: String): String {
 
 /** One forecast time from MET Norway: wind (m/s, direction it blows from) and air temperature. */
 data class Forecast(val t: Long, val windMs: Double, val windFromDeg: Double, val tempC: Double?,
+                    /** Gust speed, m/s (the complete forecast has it; null if not given). */
+                    val gustMs: Double? = null,
                     /** MET Norway symbol for the next hour (or 6 hours), e.g. "partlycloudy_night", "lightrain". */
                     val symbol: String? = null)
 
 /**
- * MET Norway Locationforecast 2.0 (compact), free, no key, CC BY 4.0. Their terms ask for an
+ * MET Norway Locationforecast 2.0 (complete, which adds gusts), free, no key, CC BY 4.0. Their terms ask for an
  * identifying User-Agent, coordinates to at most 4 decimals, no repeat request before the
  * Expires time, and If-Modified-Since with the previous Last-Modified. The last answer is
  * kept per place in the app's preferences so a refresh within its lifetime costs nothing.
@@ -173,7 +175,7 @@ object MetNorway {
         val body0 = prefs.getString("${key}_body", null)
         val expires = prefs.getLong("${key}_expires", 0)
         if (body0 != null && now < expires) return parse(body0)
-        val url = "https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=%.4f&lon=%.4f"
+        val url = "https://api.met.no/weatherapi/locationforecast/2.0/complete?lat=%.4f&lon=%.4f"
             .format(java.util.Locale.ROOT, lat, lon)
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 8000; c.readTimeout = 15000
@@ -214,7 +216,8 @@ object MetNorway {
                 data.optJSONObject(k)?.optJSONObject("summary")?.optString("symbol_code")?.takeIf { it.isNotBlank() }
             }
             Forecast(Instant.parse(o.getString("time")).epochSecond, d.getDouble("wind_speed"),
-                d.getDouble("wind_from_direction"), if (d.has("air_temperature")) d.getDouble("air_temperature") else null, sym)
+                d.getDouble("wind_from_direction"), if (d.has("air_temperature")) d.getDouble("air_temperature") else null,
+                if (d.has("wind_speed_of_gust")) d.getDouble("wind_speed_of_gust") else null, sym)
         }
     }
 }

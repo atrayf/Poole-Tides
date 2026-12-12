@@ -42,6 +42,20 @@ import java.time.format.DateTimeFormatter
 val OBS_COLOR = Color(0xFF66BB6A)
 val MODEL_COLOR = Color(0xFF64B5F6)
 val UKHO_COLOR = Color(0xFFFFA726)
+val LAUNCH_COLOR = Color(0xFF26A69A)
+
+/** Spans within [from, to] where the curve is at or above [depth], to the nearest point. */
+fun launchWindows(pts: List<TidePoint>, depth: Double, from: Long, to: Long): List<Pair<Long, Long>> {
+    val out = mutableListOf<Pair<Long, Long>>()
+    var start: Long? = null; var last = from
+    for (p in pts) {
+        if (p.t < from || p.t > to) continue
+        if (p.h >= depth) { if (start == null) start = p.t; last = p.t }
+        else if (start != null) { out += start to last; start = null }
+    }
+    if (start != null) out += start to last
+    return out
+}
 
 /** Always-dark marine palette. */
 private val PooleDark = darkColorScheme(
@@ -82,6 +96,8 @@ data class UiState(
     val forecast: List<Forecast> = emptyList(),
     /** Name of the fixed weather location from Settings, or null when weather follows the gauge. */
     val weatherPlace: String? = null,
+    /** Launch window depth from Settings, metres above chart datum; null when off. */
+    val launchDepth: Double? = null,
 )
 
 /** How far back and ahead the app keeps and shows data, in days. */
@@ -131,6 +147,11 @@ class TidesViewModel(app: Application) : AndroidViewModel(app) {
             cWxShow = null; cFc = emptyList()
             refresh()
         }
+
+    /** Minimum depth for the launch window (m above chart datum), or null for off. */
+    var launchDepth: Double?
+        get() = prefs.getFloat("launch_depth", Float.NaN).takeIf { !it.isNaN() }?.toDouble()
+        set(v) { prefs.edit().putFloat("launch_depth", v?.toFloat() ?: Float.NaN).apply(); state = state.copy(launchDepth = v) }
 
     /** Gauge chosen in the picker: POOLE_ID or an EA gauge id from gauges.json. */
     var gaugeId: String
@@ -300,6 +321,7 @@ class TidesViewModel(app: Application) : AndroidViewModel(app) {
             nowWeather = wxShow[now - now % 3600],
             weather = wxShow,
             weatherPlace = place?.name,
+            launchDepth = launchDepth,
             messages = notes,
             status = status,
             statusIsError = failures.any { !it.second },
@@ -503,8 +525,11 @@ fun TidesScreen(vm: TidesViewModel = viewModel(), onFlow: () -> Unit = {}) {
         Column(Modifier.padding(pad).padding(horizontal = 16.dp).fillMaxSize()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = { vm.shiftDay(-1) }, enabled = s.dayOffset > -DAYS_BACK) { Text("◀") }
-                Text(dayStart.format(DateTimeFormatter.ofPattern("EEE d MMM")),
-                    Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+                Column(Modifier.weight(1f)) {
+                    Text(dayStart.format(DateTimeFormatter.ofPattern("EEE d MMM")), fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+                    val (moon, tide) = remember(from) { SunMoon.phase(from + 43200) }
+                    Text("$moon · $tide", fontSize = 11.sp, lineHeight = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                }
                 TextButton(onClick = { vm.shiftDay(1) }, enabled = s.dayOffset < DAYS_AHEAD) { Text("▶") }
                 OutlinedButton(onClick = { showKey = true }, contentPadding = PaddingValues(horizontal = 12.dp)) { Text("Key") }
                 Spacer(Modifier.width(6.dp))
@@ -515,7 +540,6 @@ fun TidesScreen(vm: TidesViewModel = viewModel(), onFlow: () -> Unit = {}) {
             // The chart takes all the height left after the legend and notes
             // swipe left for the next day, right for the previous one
             var drag by remember { mutableStateOf(0f) }
-            WeatherIconBand(s.forecast, from, to, Modifier.fillMaxWidth().height(30.dp))
             TideChart(s, from, to, selT, Modifier.fillMaxWidth().weight(1f).pointerInput(Unit) {
                 val threshold = 60.dp.toPx()
                 detectHorizontalDragGestures(
@@ -523,7 +547,8 @@ fun TidesScreen(vm: TidesViewModel = viewModel(), onFlow: () -> Unit = {}) {
                     onDragEnd = { if (drag < -threshold) vm.shiftDay(1) else if (drag > threshold) vm.shiftDay(-1); drag = 0f },
                 ) { _, dx -> drag += dx }
             })
-            WindBand(s.forecast, from, to, Modifier.fillMaxWidth().height(72.dp))
+            WindBand(s.forecast, from, to, Modifier.fillMaxWidth().height(80.dp))
+            WeatherIconBand(s.forecast, from, to, Modifier.fillMaxWidth().height(28.dp))
             SelectedReadout(s, selT)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Slider(value = selMin, onValueChange = { selMin = it }, valueRange = 0f..1430f, steps = 142,
@@ -563,7 +588,11 @@ fun TidesScreen(vm: TidesViewModel = viewModel(), onFlow: () -> Unit = {}) {
                 Legend(UKHO_COLOR, if (s.thirdLabel == "ADMIRALTY") "ADMIRALTY tide tables, Poole Harbour (36A) constants, NP159 method"
                     else if (s.thirdLabel == "WorldTides") "WorldTides ${s.wtStation ?: "(global model)"}"
                     else "UKHO ${s.ukhoStation ?: ""} HW/LW, shaped by our harmonics", true)
-                Spacer(Modifier.height(12.dp))
+                if (s.launchDepth != null) Legend(LAUNCH_COLOR, "Launch window: prediction at or above %.2f m".format(s.launchDepth), true)
+                Spacer(Modifier.height(4.dp))
+                Text("Darker background: night (sunset to sunrise at the gauge).", fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(8.dp))
                 Text(if (g == null) "Heights in metres above Poole chart datum (gauge AOD + 1.32 m). Times are UK local. " +
                     "The grey line and dots mark the time chosen on the slider."
                     else "Heights in metres above chart datum at ${g.name} (gauge AOD + %.2f m".format(g.cdOffset) +
@@ -587,8 +616,9 @@ fun TidesScreen(vm: TidesViewModel = viewModel(), onFlow: () -> Unit = {}) {
         showPicker = false
         if (it != vm.gaugeId) vm.gaugeId = it
     }
-    if (showSettings) SettingsDialog(vm.ukhoKey, vm.worldTidesKey, vm.thirdSource, vm.weatherPlace, s.errorDetails,
-        onDismiss = { showSettings = false }) { uk, wt, src, wp ->
+    if (showSettings) SettingsDialog(vm.ukhoKey, vm.worldTidesKey, vm.thirdSource, vm.weatherPlace, vm.launchDepth, s.errorDetails,
+        onDismiss = { showSettings = false }) { uk, wt, src, wp, depth ->
+        if (depth != vm.launchDepth) vm.launchDepth = depth
         if (uk != vm.ukhoKey) vm.ukhoKey = uk
         if (wt != vm.worldTidesKey) vm.worldTidesKey = wt
         if (src != vm.thirdSource) vm.thirdSource = src
@@ -785,6 +815,23 @@ fun TideChart(s: UiState, from: Long, to: Long, selT: Long, modifier: Modifier) 
             } else drawLine(grid.copy(alpha = 0.35f), Offset(left, y(gh)), Offset(size.width, y(gh)), 1f)
             tenth += minor
         }
+        // night: before sunrise and after sunset at the gauge, darker
+        val lat0 = s.gauge?.lat ?: POOLE_QUAY_LAT; val lon0 = s.gauge?.lon ?: POOLE_QUAY_LON
+        val night = Color.Black.copy(alpha = 0.32f)
+        for (d in listOf(from, from + 43200, to)) SunMoon.sunTimes(d, lat0, lon0)?.let { (rise, set) ->
+            val dayStartUtc = Math.floorDiv(d, 86400L) * 86400L
+            listOf(dayStartUtc to rise, set to dayStartUtc + 86400).forEach { (a, b) ->
+                val xa = x(maxOf(a, from)); val xb = x(minOf(b, to))
+                if (xb > xa) drawRect(night, Offset(xa, top), androidx.compose.ui.geometry.Size(xb - xa, bottom - top))
+            }
+        }
+        // launch window: a dashed line at the chosen height and a green band where the prediction reaches it
+        s.launchDepth?.let { dep ->
+            if (dep in lo..hi) drawLine(LAUNCH_COLOR, Offset(left, y(dep)), Offset(size.width, y(dep)), 1.5.dp.toPx(),
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f)))
+            for ((a, b) in launchWindows(s.model, dep, from, to))
+                drawRect(LAUNCH_COLOR.copy(alpha = 0.22f), Offset(x(a), top), androidx.compose.ui.geometry.Size(x(b) - x(a), bottom - top))
+        }
         val hourBase = bottom + 14.dp.toPx()
         val reserved = mutableListOf<android.graphics.RectF>()
         for (hr in 0..24 step 3) {
@@ -926,6 +973,20 @@ fun HighLowTable(s: UiState, from: Long, to: Long) {
         HighLowColumn(if (s.gauge == null) "Poole model" else "Prediction", MODEL_COLOR, model, fmt, Modifier.weight(1f))
         HighLowColumn(s.thirdLabel, UKHO_COLOR, third, fmt, Modifier.weight(1f))
     }
+    s.launchDepth?.let { dep ->
+        val w = launchWindows(s.model, dep, from, to)
+        Spacer(Modifier.height(10.dp))
+        Text("Launch window (prediction at or above %.2f m)".format(dep), color = LAUNCH_COLOR, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        if (w.isEmpty()) Text("Not reached today", fontSize = 12.sp)
+        w.forEach { (a, b) -> Text("${fmt.format(Instant.ofEpochSecond(a))} – ${fmt.format(Instant.ofEpochSecond(b))}", fontSize = 12.sp) }
+    }
+    val (rise, set) = SunMoon.sunTimes(from + 43200, s.gauge?.lat ?: POOLE_QUAY_LAT, s.gauge?.lon ?: POOLE_QUAY_LON) ?: (0L to 0L)
+    if (rise > 0) {
+        Spacer(Modifier.height(10.dp))
+        val (moon, tide) = SunMoon.phase(from + 43200)
+        Text("Sunrise ${fmt.format(Instant.ofEpochSecond(rise))} · sunset ${fmt.format(Instant.ofEpochSecond(set))} · $moon ($tide)",
+            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
     Spacer(Modifier.height(8.dp))
 }
 
@@ -1020,7 +1081,7 @@ fun OpenMeteoCredit() {
         modifier = Modifier.clickable { openUrl(ctx, "https://open-meteo.com/") })
 }
 
-const val METNO_CREDIT = "Weather forecast from the Norwegian Meteorological Institute (MET Norway), licensed under CC BY 4.0; shown as weather symbols, wind arrows, speeds in knots and air temperatures."
+const val METNO_CREDIT = "Weather forecast from the Norwegian Meteorological Institute (MET Norway), licensed under CC BY 4.0; shown as weather symbols, wind arrows, mean and gust speeds in knots and air temperatures."
 /** Exact acknowledgement the ADMIRALTY API terms (clause 2.3) require. */
 const val UKHO_CREDIT = "Contains ADMIRALTY® data: © Crown copyright and database right"
 const val EA_CREDIT = "This uses Environment Agency flood and river level data from the real-time data API (Beta)."
@@ -1126,8 +1187,9 @@ fun KeyHelpDialog(onClose: () -> Unit) {
 }
 
 @Composable
-fun SettingsDialog(ukho: String, worldTides: String, source: String, place: WxPlace?, errors: List<String>, onDismiss: () -> Unit,
-                   onSave: (String, String, String, WxPlace?) -> Unit) {
+fun SettingsDialog(ukho: String, worldTides: String, source: String, place: WxPlace?, launch: Double?, errors: List<String>,
+                   onDismiss: () -> Unit, onSave: (String, String, String, WxPlace?, Double?) -> Unit) {
+    var depthText by remember { mutableStateOf(launch?.let { "%.2f".format(it) } ?: "") }
     var fixed by remember { mutableStateOf(place != null) }
     var wp by remember { mutableStateOf(place) }
     var showPlacePicker by remember { mutableStateOf(false) }
@@ -1151,6 +1213,13 @@ fun SettingsDialog(ukho: String, worldTides: String, source: String, place: WxPl
         title = { Text("Settings") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("Launch window", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Text("Shades the times the predicted tide is at or above this height, e.g. enough water at a slipway " +
+                    "or over a sill. Leave blank for off.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(depthText, { depthText = it.filter { c -> c.isDigit() || c == '.' }.take(5) }, singleLine = true,
+                    label = { Text("Height above chart datum (m)") },
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal))
+                Spacer(Modifier.height(12.dp))
                 Text("Weather location", fontWeight = FontWeight.Bold, fontSize = 14.sp)
                 Text("For the wind forecast band and the live wind line. Poole's own model always uses Bournemouth Airport.",
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1193,7 +1262,7 @@ fun SettingsDialog(ukho: String, worldTides: String, source: String, place: WxPl
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(uk, wt, src, if (fixed) wp else null) }) { Text("Save") } },
+        confirmButton = { TextButton(onClick = { onSave(uk, wt, src, if (fixed) wp else null, depthText.toDoubleOrNull()) }) { Text("Save") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
 }
 
@@ -1312,12 +1381,14 @@ fun WindBand(fc: List<Forecast>, from: Long, to: Long, modifier: Modifier) {
         val bold = android.graphics.Paint(paint).apply {
             isFakeBoldText = true; textSize = 11.sp.toPx(); textAlign = android.graphics.Paint.Align.CENTER
         }
+        bold.textSize = 9.sp.toPx()
         val tempPaint = android.graphics.Paint(paint).apply { textSize = 11.sp.toPx(); textAlign = android.graphics.Paint.Align.CENTER }
         val tempH = tempPaint.fontSpacing
-        // arrow across the top part of the band, the speed in a circle at its middle, temperature below
-        val cy = (size.height - tempH) / 2
-        val r = minOf(cy - 1.dp.toPx(), w / 8 * 0.45f)          // half the arrow length
-        val circle = 9.5.dp.toPx()
+        // arrow across the top part of the band, the speed in a small circle at its middle,
+        // then the gust and the temperature below
+        val cy = (size.height - 2 * tempH) / 2
+        val r = minOf(cy - 1.dp.toPx(), w / 8 * 0.42f)          // half the arrow length
+        val circle = 7.dp.toPx()
         for (b in 0 until 8) {
             val t = from + (b * 3 + 1) * 3600L + 1800   // middle of the block
             val f = inDay.minByOrNull { kotlin.math.abs(it.t - t) }?.takeIf { kotlin.math.abs(it.t - t) <= 3 * 3600 } ?: continue
@@ -1338,6 +1409,11 @@ fun WindBand(fc: List<Forecast>, from: Long, to: Long, modifier: Modifier) {
             drawCircle(c, circle, Offset(cx, cy))
             bold.color = android.graphics.Color.BLACK
             drawContext.canvas.nativeCanvas.drawText("%.0f".format(kn), cx, cy - (bold.ascent() + bold.descent()) / 2, bold)
+            f.gustMs?.let {
+                val g = it * 1.943844
+                tempPaint.color = windColor(g).toArgb()
+                drawContext.canvas.nativeCanvas.drawText("G%.0f".format(g), cx, size.height - tempH - 2.dp.toPx(), tempPaint)
+            }
             f.tempC?.let {
                 tempPaint.color = text.toArgb()
                 drawContext.canvas.nativeCanvas.drawText("%.0f°C".format(it), cx, size.height - 2.dp.toPx(), tempPaint)
