@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.IntOffset
@@ -181,7 +182,8 @@ fun TidalFlowScreen(onBack: () -> Unit) {
                 }
                 TextButton(onClick = { dayOffset++ }, enabled = dayOffset < 30) { Text("▶") }
             }
-            Box(Modifier.fillMaxWidth().weight(1f)) {
+            // clipped, so a zoomed or panned map never draws over the controls below
+            Box(Modifier.fillMaxWidth().weight(1f).clipToBounds()) {
                 Canvas(Modifier.fillMaxSize()
                     .pointerInput(Unit) {
                         detectTransformGestures { centroid, pan, zoom, _ ->
@@ -318,6 +320,8 @@ fun TidalFlowScreen(onBack: () -> Unit) {
                     "%.1f kn towards %03d°  (%.3f°N %.3f°%s)".format(sp, dir, lat, abs(lon), if (lon < 0) "W" else "E")
                 } ?: "No model data at that point"
             } ?: "Tap the sea for the speed and direction there."
+            // controls on a solid panel; the data credits are on the About page
+            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(bottom = 8.dp)) {
             Text(readout, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Button(onClick = { minute = ((minute / 60f).toInt() - (if (minute % 60f == 0f) 1 else 0)) * 60f
@@ -338,8 +342,7 @@ fun TidalFlowScreen(onBack: () -> Unit) {
                 Text("Model prediction, not for navigation.", fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
             }
-            Text("$COPERNICUS_CREDIT " + (if (chart) "Map © OpenStreetMap contributors, seamarks OpenSeaMap (CC BY-SA)." else "Coastline: Natural Earth."), fontSize = 10.sp, lineHeight = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            }
         }
     }
 }

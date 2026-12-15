@@ -1,9 +1,16 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:strokeColor="#FFFFFF" android:strokeWidth="5" android:strokeLineCap="round"
+    <!-- two waves, lifted to make room for "UK" below; all inside the 66 dp adaptive-icon safe circle -->
+    <group android:translateY="-10">
+        <path android:strokeColor="#FFFFFF" android:strokeWidth="5" android:strokeLineCap="round"
+            android:fillColor="#00000000"
+            android:pathData="M32,58 C39,44 46,44 54,58 C62,72 69,72 76,58"/>
+        <path android:strokeColor="#7FD1F0" android:strokeWidth="4" android:strokeLineCap="round"
+            android:fillColor="#00000000"
+            android:pathData="M32,47 C39,33 46,33 54,47 C62,61 69,61 76,47"/>
+    </group>
+    <!-- "UK" drawn as strokes -->
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="4" android:strokeLineCap="round" android:strokeLineJoin="round"
         android:fillColor="#00000000"
-        android:pathData="M30,60 C38,44 46,44 54,60 C62,76 70,76 78,60"/>
-    <path android:strokeColor="#7FD1F0" android:strokeWidth="4" android:strokeLineCap="round"
-        android:fillColor="#00000000"
-        android:pathData="M30,48 C38,32 46,32 54,48 C62,64 70,64 78,48"/>
+        android:pathData="M42,64 L42,73 Q42,80 48,80 Q54,80 54,73 L54,64 M61,64 L61,80 M71,64 L62,72 L71,80"/>
 </vector>
