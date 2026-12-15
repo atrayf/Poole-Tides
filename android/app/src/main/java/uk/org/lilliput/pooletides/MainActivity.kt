@@ -186,13 +186,13 @@ class TidesViewModel(app: Application) : AndroidViewModel(app) {
         get() = prefs.getBoolean("about_seen", false)
         set(v) { prefs.edit().putBoolean("about_seen", v).apply() }
 
-    /** Which source draws the third curve: "ukho" (free), "worldtides" (paid) or "admiralty" (tide-table constants). */
+    /** Which source draws the third curve: "ukho" (free) or "worldtides" (paid). The old "admiralty" choice reads as UKHO. */
     var thirdSource: String
-        get() = prefs.getString("third_source", null) ?: if (worldTidesKey.isNotBlank()) "worldtides" else "ukho"
+        get() = (prefs.getString("third_source", null) ?: if (worldTidesKey.isNotBlank()) "worldtides" else "ukho")
+            .let { if (it == "worldtides") it else "ukho" }
         set(v) { prefs.edit().putString("third_source", v).apply(); refresh() }
 
-    /** The ADMIRALTY tide-table constants are Poole's only: other gauges use UKHO instead. */
-    private val effectiveSource: String get() = thirdSource.let { if (it == "admiralty" && gauge != null) "ukho" else it }
+    private val effectiveSource: String get() = thirdSource
 
     /**
      * UKHO's free tier only returns events from today; keep earlier ones so the curve covers the whole day.
@@ -296,18 +296,16 @@ class TidesViewModel(app: Application) : AndroidViewModel(app) {
             else -> "Some data could not be updated – see Settings › Error details"
         }
         if (src == "ukho" && ukhoKey.isBlank()) notes += "Add your free UKHO key in Settings to show the third curve."
-        if (g != null && thirdSource == "admiralty" && ukhoKey.isNotBlank()) notes += "The ADMIRALTY tide-table curve is for Poole only: showing UKHO here."
         if (src == "worldtides" && worldTidesKey.isBlank()) notes += "Add your WorldTides key in Settings, or switch the third curve to UKHO."
         val wx = cWx; val events = cEvents; val wt = cWt
         val place = weatherPlace
         val wxShow = if (place != null) cWxShow ?: emptyMap() else wx
         // a gauge that dries out reads its bed level at low water: leave those readings off
         val obs = g?.dryingBelow?.let { floor -> cObs.filter { it.h > floor } } ?: cObs
-        val (model, third, shm) = withContext(Dispatchers.Default) {
-            val shm = if (src == "admiralty") AdmiraltyShm.curve(from, to) else null
+        val (model, third) = withContext(Dispatchers.Default) {
             val shape: (Long) -> Double? = if (g == null) astro::heightAt else predictor(g)::heightAt
-            Triple(if (g == null) Curves.model(astro, surge, wx, from, to) else predictor(g).curve(from, to),
-                shm ?: wt ?: events?.let { Curves.shapedFromEvents(it, shape) } ?: emptyList(), shm)
+            Pair(if (g == null) Curves.model(astro, surge, wx, from, to) else predictor(g).curve(from, to),
+                wt ?: events?.let { Curves.shapedFromEvents(it, shape) } ?: emptyList())
         }
         state = state.copy(
             loading = loading,
@@ -316,7 +314,7 @@ class TidesViewModel(app: Application) : AndroidViewModel(app) {
             ukhoEvents = events ?: emptyList(),
             ukho = third,
             ukhoStation = prefs.getString(k("ukho_station_name", g), null),
-            thirdLabel = if (shm != null) "ADMIRALTY" else if (wt != null) "WorldTides" else "UKHO",
+            thirdLabel = if (wt != null) "WorldTides" else "UKHO",
             wtStation = prefs.getString(k("wt_station", g), null),
             nowWeather = wxShow[now - now % 3600],
             weather = wxShow,
@@ -585,8 +583,7 @@ fun TidesScreen(vm: TidesViewModel = viewModel(), onFlow: () -> Unit = {}) {
                 Legend(OBS_COLOR, "$place observed (EA gauge)", false)
                 Legend(MODEL_COLOR, if (g == null) "Poole model (gauge harmonics + Bournemouth pressure/wind)"
                     else "Prediction (harmonics fitted to a year of this gauge, no weather)", false)
-                Legend(UKHO_COLOR, if (s.thirdLabel == "ADMIRALTY") "ADMIRALTY tide tables, Poole Harbour (36A) constants, NP159 method"
-                    else if (s.thirdLabel == "WorldTides") "WorldTides ${s.wtStation ?: "(global model)"}"
+                Legend(UKHO_COLOR, if (s.thirdLabel == "WorldTides") "WorldTides ${s.wtStation ?: "(global model)"}"
                     else "UKHO ${s.ukhoStation ?: ""} HW/LW, shaped by our harmonics", true)
                 if (s.launchDepth != null) Legend(LAUNCH_COLOR, "Launch window: prediction at or above %.2f m".format(s.launchDepth), true)
                 Spacer(Modifier.height(4.dp))
@@ -1025,7 +1022,7 @@ fun AboutDialog(onClose: () -> Unit) {
                 Spacer(Modifier.height(8.dp))
                 Text("Tide heights for Poole Quay: the Environment Agency gauge, our own prediction from 17 years " +
                     "of gauge readings corrected for Bournemouth Airport pressure and wind, and a third curve from " +
-                    "UKHO, the ADMIRALTY tide tables or WorldTides. Tap the gauge name at the top to switch to another " +
+                    "UKHO or WorldTides. Tap the gauge name at the top to switch to another " +
                     "UK tide gauge, and star the ones you use in Favourites.", fontSize = 14.sp)
                 Spacer(Modifier.height(12.dp))
                 Text("Contact", fontWeight = FontWeight.Bold, fontSize = 14.sp)
@@ -1105,7 +1102,7 @@ fun AttributionsDialog(onClose: () -> Unit) {
                 Link("EA real-time flood-monitoring API", "https://environment.data.gov.uk/flood-monitoring/doc/reference")
 
                 Head("UK Hydrographic Office (ADMIRALTY)")
-                Body("$UKHO_CREDIT. UKHO high and low waters come from the ADMIRALTY UK Tidal API using your own key, and are kept on this phone for no more than 24 hours. The ADMIRALTY tide-table option uses harmonic constants for Poole Harbour (36A) from the ADMIRALTY Tide Tables.")
+                Body("$UKHO_CREDIT. UKHO high and low waters come from the ADMIRALTY UK Tidal API using your own key, and are kept on this phone for no more than 24 hours.")
                 Link("ADMIRALTY Developer Portal", "https://developer.admiralty.co.uk")
 
                 Head("Open-Meteo")
@@ -1237,7 +1234,7 @@ fun SettingsDialog(ukho: String, worldTides: String, source: String, place: WxPl
                 }
                 Spacer(Modifier.height(12.dp))
                 Text("Third curve", fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                listOf("ukho" to "UKHO (free)", "admiralty" to "ADMIRALTY tide tables (no key)", "worldtides" to "WorldTides (paid)").forEach { (value, label) ->
+                listOf("ukho" to "UKHO (free)", "worldtides" to "WorldTides (paid)").forEach { (value, label) ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(selected = src == value, onClick = { src = value })
                         Text(label, fontSize = 14.sp)
