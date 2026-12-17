@@ -11,7 +11,7 @@ import java.time.ZoneOffset
 /**
  * Added to the EA gauge's m AOD readings to give metres above Poole chart datum.
  * 1.32 m is the offset the Lilliput app calibrated against WorldTides (April 2026);
- * it matches UKHO low waters better than the nominal 1.40 m.
+ * it matches published low waters better than the nominal 1.40 m.
  */
 const val CD_BELOW_ODN = 1.32
 
@@ -74,55 +74,6 @@ object BournemouthWeather {
             out[e] = Weather(e, p.getDouble(i), s.getDouble(i), d.getDouble(i))
         }
         return out
-    }
-}
-
-/**
- * UKHO ADMIRALTY UK Tidal API, free Discovery tier. Needs a free subscription key from
- * https://developer.admiralty.co.uk . Heights are metres above chart datum.
- */
-object Ukho {
-    private const val BASE = "https://admiraltyapi.azure-api.net/uktidalapi/api/V1"
-
-    /**
-     * Finds the Poole station id. UKHO lists "Poole (Entrance)" (0036) and
-     * "POOLE HARBOUR" (0036A, at Poole Quay); prefer the harbour/quay station.
-     */
-    fun findPooleStation(key: String): Pair<String, String> {
-        val features = JSONObject(get("$BASE/Stations", mapOf("Ocp-Apim-Subscription-Key" to key)))
-            .getJSONArray("features")
-        val poole = (0 until features.length()).map { features.getJSONObject(it).getJSONObject("properties") }
-            .filter { it.optString("Name").contains("POOLE", ignoreCase = true) }
-        val best = poole.firstOrNull { it.optString("Id") == "0036A" }
-            ?: poole.firstOrNull { it.optString("Name").contains("HARBOUR", true) || it.optString("Name").contains("QUAY", true) }
-            ?: poole.firstOrNull()
-            ?: error("No Poole station in UKHO list")
-        return best.getString("Id") to best.getString("Name")
-    }
-
-    /** The UKHO station nearest to a gauge, from the station list's GeoJSON points. */
-    fun findNearestStation(key: String, lat: Double, lon: Double): Pair<String, String> {
-        val features = JSONObject(get("$BASE/Stations", mapOf("Ocp-Apim-Subscription-Key" to key)))
-            .getJSONArray("features")
-        val cosLat = kotlin.math.cos(Math.toRadians(lat))
-        val best = (0 until features.length()).map { features.getJSONObject(it) }.minByOrNull { f ->
-            val c = f.getJSONObject("geometry").getJSONArray("coordinates")
-            val dx = (c.getDouble(0) - lon) * cosLat; val dy = c.getDouble(1) - lat
-            dx * dx + dy * dy
-        } ?: error("UKHO station list is empty")
-        val p = best.getJSONObject("properties")
-        return p.getString("Id") to p.getString("Name")
-    }
-
-    fun events(key: String, stationId: String): List<TidePoint> {
-        val arr = JSONArray(get("$BASE/Stations/$stationId/TidalEvents?duration=7",
-            mapOf("Ocp-Apim-Subscription-Key" to key)))
-        return (0 until arr.length()).mapNotNull {
-            val o = arr.getJSONObject(it)
-            if (!o.has("Height") || o.isNull("Height")) return@mapNotNull null
-            val dt = o.getString("DateTime").let { s -> if (s.endsWith("Z")) s.dropLast(1) else s }
-            TidePoint(LocalDateTime.parse(dt).toEpochSecond(ZoneOffset.UTC), o.getDouble("Height"))
-        }
     }
 }
 

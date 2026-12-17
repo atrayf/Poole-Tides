@@ -122,25 +122,6 @@ object Curves {
     }
 
     /**
-     * UKHO free tier gives high and low water events only; join them with the
-     * standard cosine curve so they can be drawn alongside the other curves.
-     */
-    fun fromEvents(events: List<TidePoint>, step: Long = 600): List<TidePoint> {
-        val e = events.sortedBy { it.t }
-        val out = ArrayList<TidePoint>()
-        for (i in 0 until e.size - 1) {
-            val a = e[i]; val b = e[i + 1]
-            var t = a.t
-            while (t < b.t) {
-                val f = (t - a.t).toDouble() / (b.t - a.t)
-                out += TidePoint(t, a.h + (b.h - a.h) * (1 - cos(Math.PI * f)) / 2)
-                t += step
-            }
-        }
-        e.lastOrNull()?.let { out += it }
-        return out
-    }
-    /**
      * High and low waters within [from, to]. Poole has a long double high-water stand,
      * so the dip between the two highs is not a low water: a low water is a local
      * minimum (over +/-90 min) below the 25-hour mean level, and the high water is
@@ -191,45 +172,5 @@ object Curves {
         val (a, b) = if (second.t < top.t) second to top else top to second
         val dip = seg.filter { it.t in a.t..b.t }.minOf { it.h }
         return if (minOf(a.h, b.h) - dip >= 0.03) listOf(a, b) else listOf(top)
-    }
-
-    /**
-     * Draws a source's HW/LW events with the shape of our own harmonic curve between
-     * them, so Poole's double high water and young-flood stand show. Each event is
-     * matched to the nearest model turning point of the same kind (within 3 h), then
-     * the model curve between matched points is stretched in time and scaled in
-     * height to pass exactly through the source's events. Falls back to a cosine
-     * join where no match is found.
-     */
-    fun shapedFromEvents(events: List<TidePoint>, astro: (Long) -> Double?, step: Long = 600): List<TidePoint> {
-        val e = events.sortedBy { it.t }
-        if (e.size < 2) return e
-        val span = (e.first().t - 86400)..(e.last().t + 86400)
-        val ref = span.step(step).mapNotNull { t -> astro(t)?.let { TidePoint(t, it) } }
-        val tps = turningPoints(ref, span.first, span.last)
-        fun isHigh(i: Int) = (e.getOrNull(i + 1)?.let { e[i].h > it.h } ?: e.getOrNull(i - 1)?.let { e[i].h > it.h }) ?: true
-        val match = e.indices.map { i ->
-            val high = isHigh(i)
-            tps.filter { it.second == high && kotlin.math.abs(it.first.t - e[i].t) <= 3 * 3600 }
-                .minByOrNull { kotlin.math.abs(it.first.t - e[i].t) }?.first
-        }
-        val out = ArrayList<TidePoint>()
-        for (i in 0 until e.size - 1) {
-            val a = e[i]; val b = e[i + 1]; val ma = match[i]; val mb = match[i + 1]
-            val shaped = ma != null && mb != null && mb.t > ma.t && kotlin.math.abs(mb.h - ma.h) > 0.05
-            var t = a.t
-            while (t < b.t) {
-                val f = (t - a.t).toDouble() / (b.t - a.t)
-                val h = if (shaped) {
-                    val tm = ma!!.t + (f * (mb!!.t - ma.t)).toLong()
-                    val am = astro(tm)
-                    if (am == null) null else a.h + (am - ma.h) / (mb.h - ma.h) * (b.h - a.h)
-                } else null
-                out += TidePoint(t, h ?: (a.h + (b.h - a.h) * (1 - cos(Math.PI * f)) / 2))
-                t += step
-            }
-        }
-        out += e.last()
-        return out
     }
 }
