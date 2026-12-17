@@ -47,15 +47,6 @@ class TideModelTest {
     }
 
     @Test
-    fun cosineCurvePassesThroughEvents() {
-        val ev = listOf(TidePoint(0, 0.5), TidePoint(6 * 3600, 2.0), TidePoint(12 * 3600, 0.6))
-        val c = Curves.fromEvents(ev)
-        assertEquals(0.5, c.first().h, 1e-9)
-        assertEquals(2.0, c.first { it.t == 6 * 3600L }.h, 1e-9)
-        assertEquals(1.25, c.first { it.t == 3 * 3600L }.h, 1e-9)
-    }
-
-    @Test
     fun highLowTableSkipsStandDipAndMidnight() {
         val astro = AstroTable(File(assets, "poole_astro_10min.bin").readBytes())
         val day = java.time.LocalDate.of(2026, 11, 14).atStartOfDay(java.time.ZoneId.of("Europe/London")).toEpochSecond()
@@ -91,24 +82,6 @@ class TideModelTest {
         val lows = tp.filter { !it.second }
         assert(highs.size >= 3) { "expected double highs, got $tp" }
         assert(lows.size in 1..2) { "the stand dip must not be a low: $tp" }
-    }
-
-    @Test
-    fun shapedCurvePassesThroughEventsAndKeepsDoubleHigh() {
-        val astro = { t: Long -> pooleLike(t) }
-        val ref = (0L..4 * 86400 step 600).map { TidePoint(it, pooleLike(it)) }
-        // fake "UKHO" events: model turning points shifted 10 min and lowered 5 cm, one HW per tide
-        val tps = Curves.turningPoints(ref, 86400, 3 * 86400)
-        val ev = mutableListOf<TidePoint>()
-        for ((p, high) in tps) {
-            if (high && ev.isNotEmpty() && ev.last().h > 1.8) continue
-            ev += TidePoint(p.t + 600, p.h - 0.05)
-        }
-        val c = Curves.shapedFromEvents(ev, astro)
-        for (e in ev) assertEquals(e.h, c.first { it.t == e.t }.h, 1e-6)
-        val shaped = Curves.turningPoints(c, ev.first().t + 3600, ev.last().t - 3600).count { it.second }
-        val cosine = Curves.turningPoints(Curves.fromEvents(ev), ev.first().t + 3600, ev.last().t - 3600).count { it.second }
-        assert(shaped > cosine) { "shaped curve should show more highs ($shaped) than cosine ($cosine)" }
     }
 
     @Test

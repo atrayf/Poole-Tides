@@ -1,11 +1,12 @@
 # Actual Tides UK (formerly Poole Tides)
 
-Android app showing three tide curves for Poole Quay, in metres above Poole chart datum, UK local time:
+Android app showing tide curves for Poole Quay, in metres above Poole chart datum, UK local time:
 
-1. **Observed**: Environment Agency tide gauge 44232 "POOLE RNLI" beside Poole Quay. It reads every 15 minutes in m AOD, and the app adds 1.32 m to get chart datum. The nominal figure is 1.40 m, but 1.32 m is the offset the old Lilliput app calibrated against WorldTides, and it lines the gauge up with UKHO low waters.
+1. **Observed**: Environment Agency tide gauge 44232 "POOLE RNLI" beside Poole Quay. It reads every 15 minutes in m AOD, and the app adds 1.32 m to get chart datum. The nominal figure is 1.40 m, but 1.32 m is the offset the old Lilliput app calibrated against WorldTides.
 2. **Poole Tides model**: harmonic constituents fitted to the gauge record, plus a meteorological surge correction driven by Bournemouth Airport pressure and wind.
-3. **UKHO** (default): high and low waters from the free UKHO ADMIRALTY UK Tidal API (Discovery tier). The free tier gives events only and filters out Poole's second high water. So between events the app draws the shape of our own harmonic curve, stretched and scaled to pass exactly through UKHO's times and heights, which keeps the double high and the stand visible. Events are cached on the phone so the curve covers the whole of today.
-   **WorldTides** (optional): if a WorldTides key is entered in Settings, the third curve uses WorldTides v3 continuous heights (Poole Town Quay, chart datum) instead. This is the source the old Lilliput widget used. It is paid by credits, so a fetch is reused for 12 hours.
+3. **WorldTides** (optional): only if the user enters their own WorldTides key in Settings, a third curve shows WorldTides v3 continuous heights (Poole Town Quay, chart datum). This is the source the old Lilliput widget used. It is paid by credits, so a fetch is reused for 12 hours. With no key the app shows the gauge and the model only.
+
+UKHO (ADMIRALTY UK Tidal API) data was removed in v0.15.0: the UKHO said its free Discovery tier may not be used in a public app, even with keys entered by users. Phones upgrading from an older version have their saved UKHO key and data deleted on first start.
 
 ## Data used for the model
 
@@ -49,7 +50,7 @@ and starred Favourites) or a map: 71 tide gauges round the UK from the EA feed, 
 carries the whole National Tide Gauge Network (Scotland, Wales, Northern Ireland, Isle of Man)
 as well as England's local gauges. For each one the app shows the EA readings,
 a harmonic prediction (UTide fit to a year of the EA daily archive, Dec 2025 to Dec 2026, no
-weather), and UKHO (nearest UKHO station to the gauge) or WorldTides at the gauge's position.
+weather), and WorldTides at the gauge's position if the user has a key.
 
 - Chart datum: the National Tide Gauge Network gauges (St Mary's, Newlyn, Devonport,
   Weymouth, Bournemouth, Portsmouth, Newhaven, Dover) have an EA measure in metres above
@@ -66,10 +67,6 @@ weather), and UKHO (nearest UKHO station to the gauge) or WorldTides at the gaug
   and `gauges.json` holds each gauge's amplitudes and phases (`Gauges.kt` sums them). The
   script checks this against UTide itself (under 1 mm) and writes `gauges_expected.csv` for
   the Kotlin unit test. Fit statistics are in `model/gauges_report.json`.
-
-## UKHO key
-
-Sign up free at the ADMIRALTY Developer Portal (https://developer.admiralty.co.uk, start-up guide at https://developer.admiralty.co.uk/docs/startup). Subscribe to "UK Tidal API – Discovery", then paste the primary key into the app's Settings. The key stays on the phone. The Discovery tier gives 7 days of high and low waters (no intermediate heights). The app uses UKHO station 0036A "POOLE HARBOUR" (at Poole Quay) rather than 0036 "Poole (Entrance)".
 
 ## Building
 

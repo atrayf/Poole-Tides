@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.sp
  * so change both together.
  */
 const val PRIVACY_URL = "https://atrayf.github.io/Poole-Tides/privacy.html"
-const val PRIVACY_UPDATED = "9 December 2026"
+const val PRIVACY_UPDATED = "17 December 2026"
 
 val PRIVACY_INTRO = "Actual Tides UK shows tide heights, weather and tidal streams for Poole Harbour and tide gauges around the UK. " +
     "This policy explains what the app does with information about you. In short: the app does not " +
@@ -37,11 +37,11 @@ val PRIVACY_SECTIONS: List<Pair<String, List<String>>> = listOf(
             "receives no data from the app at all.",
     ),
     "What is kept on your phone" to listOf(
-        "Your settings, including any ADMIRALTY (UKHO) or WorldTides API key you choose to enter, are " +
-            "stored only in the app's private storage on your phone. Keys are sent only to the service they " +
-            "belong to, as described below.",
+        "Your settings, including any WorldTides API key you choose to enter, are " +
+            "stored only in the app's private storage on your phone. The key is sent only to WorldTides, " +
+            "as described below.",
         "Downloaded tide, gauge and weather data is saved on the phone so the app can start quickly and " +
-            "work offline. UKHO data is kept for no more than 24 hours. Map tiles for the tidal flow chart " +
+            "work offline. Map tiles for the tidal flow chart " +
             "are kept for about a week.",
         "Everything the app stores is deleted when you clear the app's data or uninstall it. If Android " +
             "backup is turned on for your phone, Android may include the app's settings in your own Google " +
@@ -56,8 +56,6 @@ val PRIVACY_SECTIONS: List<Pair<String, List<String>>> = listOf(
         "Environment Agency flood-monitoring API: readings from the Poole Quay tide gauge, or the gauge you pick. No key is sent.",
         "Open-Meteo: pressure and wind for Bournemouth Airport, the gauge you pick, or your chosen weather location. No key is sent.",
         "MET Norway (api.met.no): the wind forecast for the gauge you pick, or your chosen weather location. No key is sent; requests name the app, as MET Norway asks.",
-        "ADMIRALTY UK Tidal API (UK Hydrographic Office): high and low waters for Poole, only if you " +
-            "enter your own UKHO key, which is sent with each request.",
         "WorldTides: tide predictions for Poole, only if you enter your own WorldTides key, which is sent " +
             "with each request.",
         "OpenStreetMap and OpenSeaMap tile servers: map and seamark images for the area shown on the " +

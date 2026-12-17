@@ -29,8 +29,7 @@ import kotlin.concurrent.thread
  * saved Bournemouth weather), so it works offline. The latest gauge reading is used for
  * "now" when it is under 45 minutes old. On each update (about every 30 minutes, the
  * shortest Android allows) it first draws from saved data, then fetches new gauge readings
- * and, if more than 3 hours old, new weather, and draws again. UKHO data is not used here,
- * so the 24-hour UKHO limit is unaffected.
+ * and, if more than 3 hours old, new weather, and draws again.
  */
 class TideWidget : AppWidgetProvider() {
 

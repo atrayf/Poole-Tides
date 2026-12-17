@@ -41,7 +41,7 @@ import java.time.format.DateTimeFormatter
 // Bright series colours chosen to read on the dark background
 val OBS_COLOR = Color(0xFF66BB6A)
 val MODEL_COLOR = Color(0xFF64B5F6)
-val UKHO_COLOR = Color(0xFFFFA726)
+val THIRD_COLOR = Color(0xFFFFA726)
 val LAUNCH_COLOR = Color(0xFF26A69A)
 
 /** Spans within [from, to] where the curve is at or above [depth], to the nearest point. */
@@ -75,10 +75,8 @@ data class UiState(
     val loading: Boolean = true,
     val observed: List<TidePoint> = emptyList(),
     val model: List<TidePoint> = emptyList(),
-    val ukho: List<TidePoint> = emptyList(),
-    val ukhoEvents: List<TidePoint> = emptyList(),
-    val ukhoStation: String? = null,
-    val thirdLabel: String = "UKHO",
+    /** WorldTides curve, only when the user has entered their own WorldTides key; otherwise empty. */
+    val third: List<TidePoint> = emptyList(),
     val wtStation: String? = null,
     val nowWeather: Weather? = null,
     val weather: Map<Long, Weather> = emptyMap(),
@@ -103,8 +101,6 @@ data class UiState(
 /** How far back and ahead the app keeps and shows data, in days. */
 const val DAYS_BACK = 14
 const val DAYS_AHEAD = 13
-/** Longest the app may keep UKHO Discovery data (ADMIRALTY API terms, clause 5.7). */
-const val UKHO_KEEP_S = 24 * 3600L
 const val POOLE_QUAY_LAT = 50.7139
 const val POOLE_QUAY_LON = -1.9876
 
@@ -158,8 +154,8 @@ class TidesViewModel(app: Application) : AndroidViewModel(app) {
         get() = prefs.getString("gauge", POOLE_ID)?.takeIf { it == POOLE_ID || gauges.any { g -> g.id == it } } ?: POOLE_ID
         set(v) {
             prefs.edit().putString("gauge", v).apply()
-            cObs = emptyList(); cWx = emptyMap(); cEvents = null; cWt = null; cFc = emptyList()
-            state = state.copy(observed = emptyList(), model = emptyList(), ukho = emptyList(), ukhoEvents = emptyList(),
+            cObs = emptyList(); cWx = emptyMap(); cWt = null; cFc = emptyList()
+            state = state.copy(observed = emptyList(), model = emptyList(), third = emptyList(),
                 nowWeather = null, weather = emptyMap(), forecast = emptyList())
             refresh()
         }
@@ -173,9 +169,17 @@ class TidesViewModel(app: Application) : AndroidViewModel(app) {
         prefs.all.keys.filter { it.startsWith(prefix) }.forEach { remove(it) }
     }.apply()
 
-    var ukhoKey: String
-        get() = cleanKey(prefs.getString("ukho_key", "") ?: "")
-        set(v) { prefs.edit().putString("ukho_key", cleanKey(v)).apply(); removeAll("ukho_station"); refresh() }
+    /**
+     * Earlier versions could fetch UKHO (ADMIRALTY) high and low waters with the user's own key. The UKHO
+     * says the free tier may not be used in a public app, so that source is gone: drop the key, the saved
+     * events and the station, and the old third-curve choice, from phones that had them.
+     */
+    private fun forgetUkho() {
+        if (prefs.all.keys.none { it.startsWith("ukho_") || it == "third_source" }) return
+        prefs.edit().apply {
+            prefs.all.keys.filter { it.startsWith("ukho_") || it == "third_source" }.forEach { remove(it) }
+        }.apply()
+    }
 
     var worldTidesKey: String
         get() = cleanKey(prefs.getString("wt_key", "") ?: "")
@@ -185,40 +189,6 @@ class TidesViewModel(app: Application) : AndroidViewModel(app) {
     var aboutSeen: Boolean
         get() = prefs.getBoolean("about_seen", false)
         set(v) { prefs.edit().putBoolean("about_seen", v).apply() }
-
-    /** Which source draws the third curve: "ukho" (free) or "worldtides" (paid). The old "admiralty" choice reads as UKHO. */
-    var thirdSource: String
-        get() = (prefs.getString("third_source", null) ?: if (worldTidesKey.isNotBlank()) "worldtides" else "ukho")
-            .let { if (it == "worldtides") it else "ukho" }
-        set(v) { prefs.edit().putString("third_source", v).apply(); refresh() }
-
-    private val effectiveSource: String get() = thirdSource
-
-    /**
-     * UKHO's free tier only returns events from today; keep earlier ones so the curve covers the whole day.
-     * The Discovery licence lets the app keep UKHO data for at most 24 hours (terms clause 5.7), so each
-     * event carries the time it was fetched and is dropped once that is more than UKHO_KEEP_S old.
-     */
-    private fun loadUkhoCache(g: Gauge?, now: Long = Instant.now().epochSecond): List<TidePoint> = runCatching {
-        val a = org.json.JSONArray(prefs.getString(k("ukho_cache", g), "[]"))
-        (0 until a.length()).map { a.getJSONObject(it) }
-            .filter { it.optLong("f", 0L) > now - UKHO_KEEP_S }
-            .map { TidePoint(it.getLong("t"), it.getDouble("h")) }
-    }.getOrDefault(emptyList())
-
-    private fun mergeUkhoCache(fresh: List<TidePoint>, g: Gauge?): List<TidePoint> {
-        val now = Instant.now().epochSecond
-        val a0 = runCatching { org.json.JSONArray(prefs.getString(k("ukho_cache", g), "[]")) }.getOrDefault(org.json.JSONArray())
-        val firstFresh = fresh.minOfOrNull { it.t } ?: Long.MAX_VALUE
-        val old = (0 until a0.length()).map { a0.getJSONObject(it) }
-            .filter { it.optLong("f", 0L) > now - UKHO_KEEP_S && it.getLong("t") < firstFresh - 1800 }
-        val a = org.json.JSONArray()
-        (old.map { Triple(it.getLong("t"), it.getDouble("h"), it.getLong("f")) } +
-            fresh.map { Triple(it.t, it.h, now) }).sortedBy { it.first }
-            .forEach { (t, h, f) -> a.put(org.json.JSONObject().put("t", t).put("h", h).put("f", f)) }
-        prefs.edit().putString(k("ukho_cache", g), a.toString()).apply()
-        return (old.map { TidePoint(it.getLong("t"), it.getDouble("h")) } + fresh).sortedBy { it.t }
-    }
 
     /** WorldTides costs credits: reuse a fetch for 12 hours. */
     private fun worldTides(key: String, from: Long, g: Gauge?): List<TidePoint> {
@@ -260,7 +230,6 @@ class TidesViewModel(app: Application) : AndroidViewModel(app) {
     // Latest data for each source; the screen is rebuilt from these whenever one changes.
     private var cObs: List<TidePoint> = emptyList()
     private var cWx: Map<Long, Weather> = emptyMap()
-    private var cEvents: List<TidePoint>? = null
     private var cWt: List<TidePoint>? = null
     private var cFc: List<Forecast> = emptyList()
     /** Weather for the fixed place, when one is set (shown instead of cWx; never used by the surge model). */
@@ -286,7 +255,6 @@ class TidesViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun publish(loading: Boolean) {
         val now = Instant.now().epochSecond
         val from = now - DAYS_BACK * 86400L; val to = now + (DAYS_AHEAD + 1) * 86400L
-        val src = effectiveSource
         val g = gauge
         val notes = mutableListOf<String>()
         val failures = msgs.values.toList()
@@ -295,26 +263,19 @@ class TidesViewModel(app: Application) : AndroidViewModel(app) {
             failures.all { it.second } -> "Offline – showing saved data"
             else -> "Some data could not be updated – see Settings › Error details"
         }
-        if (src == "ukho" && ukhoKey.isBlank()) notes += "Add your free UKHO key in Settings to show the third curve."
-        if (src == "worldtides" && worldTidesKey.isBlank()) notes += "Add your WorldTides key in Settings, or switch the third curve to UKHO."
-        val wx = cWx; val events = cEvents; val wt = cWt
+        val wx = cWx; val wt = cWt
         val place = weatherPlace
         val wxShow = if (place != null) cWxShow ?: emptyMap() else wx
         // a gauge that dries out reads its bed level at low water: leave those readings off
         val obs = g?.dryingBelow?.let { floor -> cObs.filter { it.h > floor } } ?: cObs
-        val (model, third) = withContext(Dispatchers.Default) {
-            val shape: (Long) -> Double? = if (g == null) astro::heightAt else predictor(g)::heightAt
-            Pair(if (g == null) Curves.model(astro, surge, wx, from, to) else predictor(g).curve(from, to),
-                wt ?: events?.let { Curves.shapedFromEvents(it, shape) } ?: emptyList())
+        val model = withContext(Dispatchers.Default) {
+            if (g == null) Curves.model(astro, surge, wx, from, to) else predictor(g).curve(from, to)
         }
         state = state.copy(
             loading = loading,
             observed = obs,
             model = model,
-            ukhoEvents = events ?: emptyList(),
-            ukho = third,
-            ukhoStation = prefs.getString(k("ukho_station_name", g), null),
-            thirdLabel = if (wt != null) "WorldTides" else "UKHO",
+            third = wt ?: emptyList(),
             wtStation = prefs.getString(k("wt_station", g), null),
             nowWeather = wxShow[now - now % 3600],
             weather = wxShow,
@@ -338,15 +299,14 @@ class TidesViewModel(app: Application) : AndroidViewModel(app) {
         refreshJob = viewModelScope.launch {
             // read the gauge list off the main thread before anything asks which gauge is chosen
             withContext(Dispatchers.IO) { gauges.size }
-            val src = effectiveSource
             val g = gauge
-            val keys = arrayOf(ukhoKey, worldTidesKey)
+            val keys = arrayOf(worldTidesKey)
             // 1. saved data first, so the chart appears at once
             withContext(Dispatchers.IO) {
                 cObs = mergeObs(emptyList(), g)
                 cWx = mergeWeather(emptyMap(), g)
-                cEvents = if (src == "ukho" && ukhoKey.isNotBlank()) loadUkhoCache(g).takeIf { it.isNotEmpty() } else null
-                cWt = if (src == "worldtides" && worldTidesKey.isNotBlank()) loadPoints(k("wt_cache", g)).takeIf { it.isNotEmpty() } else null
+                forgetUkho()
+                cWt = if (worldTidesKey.isNotBlank()) loadPoints(k("wt_cache", g)).takeIf { it.isNotEmpty() } else null
                 val wp = weatherPlace
                 cFc = MetNorway.saved(prefs, if (wp != null) "metno_fixed" else k("metno", g))
                 cWxShow = if (wp != null) Store.loadWeather(prefs, "wx_cache_fixed") else null
@@ -410,25 +370,8 @@ class TidesViewModel(app: Application) : AndroidViewModel(app) {
                     publish(loading = true)
                 },
                 launch {
-                    val key = ukhoKey
-                    if (key.isBlank() || src != "ukho") return@launch
-                    runCatching {
-                        withContext(Dispatchers.IO) {
-                            val id = prefs.getString(k("ukho_station", g), null)
-                                ?: (if (g == null) Ukho.findPooleStation(key) else Ukho.findNearestStation(key, g.lat, g.lon)).let { (id, name) ->
-                                    prefs.edit().putString(k("ukho_station", g), id).putString(k("ukho_station_name", g), name).apply(); id
-                                }
-                            mergeUkhoCache(Ukho.events(key, id), g)
-                        }
-                    }.onSuccess { cEvents = it }
-                        .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it
-                            fail("uk", "UKHO: ${redact(it.message, *keys)}" +
-                                if (cEvents != null) " (showing saved times)" else "", it) }
-                    publish(loading = true)
-                },
-                launch {
                     val key = worldTidesKey
-                    if (key.isBlank() || src != "worldtides") return@launch
+                    if (key.isBlank()) return@launch
                     runCatching { withContext(Dispatchers.IO) { worldTides(key, from, g) } }
                         .onSuccess { cWt = it }
                         .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it
@@ -583,8 +526,7 @@ fun TidesScreen(vm: TidesViewModel = viewModel(), onFlow: () -> Unit = {}) {
                 Legend(OBS_COLOR, "$place observed (EA gauge)", false)
                 Legend(MODEL_COLOR, if (g == null) "Poole model (gauge harmonics + Bournemouth pressure/wind)"
                     else "Prediction (harmonics fitted to a year of this gauge, no weather)", false)
-                Legend(UKHO_COLOR, if (s.thirdLabel == "WorldTides") "WorldTides ${s.wtStation ?: "(global model)"}"
-                    else "UKHO ${s.ukhoStation ?: ""} HW/LW, shaped by our harmonics", true)
+                if (s.third.isNotEmpty()) Legend(THIRD_COLOR, "WorldTides ${s.wtStation ?: "(global model)"}", true)
                 if (s.launchDepth != null) Legend(LAUNCH_COLOR, "Launch window: prediction at or above %.2f m".format(s.launchDepth), true)
                 Spacer(Modifier.height(4.dp))
                 Text("Darker background: night (sunset to sunrise at the gauge).", fontSize = 12.sp,
@@ -599,7 +541,7 @@ fun TidesScreen(vm: TidesViewModel = viewModel(), onFlow: () -> Unit = {}) {
                         (g.dryingBelow?.let { " The gauge dries below %.2f m, so lower readings are not shown.".format(it) } ?: ""),
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(8.dp))
-                Text(if (s.thirdLabel == "WorldTides") EA_CREDIT else "$EA_CREDIT $UKHO_CREDIT.",
+                Text(EA_CREDIT,
                     fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
@@ -613,12 +555,10 @@ fun TidesScreen(vm: TidesViewModel = viewModel(), onFlow: () -> Unit = {}) {
         showPicker = false
         if (it != vm.gaugeId) vm.gaugeId = it
     }
-    if (showSettings) SettingsDialog(vm.ukhoKey, vm.worldTidesKey, vm.thirdSource, vm.weatherPlace, vm.launchDepth, s.errorDetails,
-        onDismiss = { showSettings = false }) { uk, wt, src, wp, depth ->
+    if (showSettings) SettingsDialog(vm.worldTidesKey, vm.weatherPlace, vm.launchDepth, s.errorDetails,
+        onDismiss = { showSettings = false }) { wt, wp, depth ->
         if (depth != vm.launchDepth) vm.launchDepth = depth
-        if (uk != vm.ukhoKey) vm.ukhoKey = uk
         if (wt != vm.worldTidesKey) vm.worldTidesKey = wt
-        if (src != vm.thirdSource) vm.thirdSource = src
         if (wp != vm.weatherPlace) vm.weatherPlace = wp
         showSettings = false
     }
@@ -748,7 +688,7 @@ fun SelectedReadout(s: UiState, t: Long) {
     val fmt = DateTimeFormatter.ofPattern("HH:mm").withZone(LONDON)
     Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(fmt.format(Instant.ofEpochSecond(t)), fontSize = 16.sp, fontWeight = FontWeight.Bold)
-        listOf(s.observed to OBS_COLOR, s.model to MODEL_COLOR, s.ukho to UKHO_COLOR).forEach { (pts, c) ->
+        listOf(s.observed to OBS_COLOR, s.model to MODEL_COLOR, s.third to THIRD_COLOR).forEach { (pts, c) ->
             Spacer(Modifier.width(16.dp))
             val h = Curves.at(pts, t)
             Text(if (h == null) "–" else "%.2f m".format(h), color = c, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
@@ -767,14 +707,9 @@ fun Legend(c: Color, label: String, dashed: Boolean) {
     }
 }
 
-/** HW/LW of the third source in [from, to]: WorldTides curve turning points, or UKHO's own events. */
+/** HW/LW of the optional WorldTides curve in [from, to]. */
 fun thirdTurningPoints(s: UiState, from: Long, to: Long): List<Pair<TidePoint, Boolean>> =
-    if (s.thirdLabel != "UKHO") Curves.turningPoints(s.ukho, from, to)
-    else {
-        val ev = s.ukhoEvents
-        ev.mapIndexed { i, p -> p to ((ev.getOrNull(i + 1)?.let { p.h > it.h } ?: ev.getOrNull(i - 1)?.let { p.h > it.h }) ?: true) }
-            .filter { it.first.t in from..to }
-    }
+    Curves.turningPoints(s.third, from, to)
 
 private data class Label(val text: String, val x: Float, val y: Float, val high: Boolean, val color: Color)
 
@@ -783,7 +718,7 @@ fun TideChart(s: UiState, from: Long, to: Long, selT: Long, modifier: Modifier) 
     val modelTp = remember(s.model, from) { Curves.turningPoints(s.model, from, to) }
     // gauge readings are noisy: find highs/lows on a 75-minute running mean
     val obsTp = remember(s.observed, from) { Curves.turningPoints(Curves.smooth(s.observed, 2), from, to) }
-    val thirdTp = remember(s.ukho, s.ukhoEvents, from) { thirdTurningPoints(s, from, to) }
+    val thirdTp = remember(s.third, from) { thirdTurningPoints(s, from, to) }
     val grid = MaterialTheme.colorScheme.outlineVariant
     val text = MaterialTheme.colorScheme.onSurfaceVariant
     val nowLine = MaterialTheme.colorScheme.primary
@@ -793,7 +728,7 @@ fun TideChart(s: UiState, from: Long, to: Long, selT: Long, modifier: Modifier) 
         // room above and below the plot for HW/LW labels (two rows each)
         val left = 36.dp.toPx(); val bottom = size.height - 18.dp.toPx() - 30.dp.toPx(); val top = 44.dp.toPx()
         val w = size.width - left
-        val all = listOf(s.observed, s.model, s.ukho).flatten().filter { it.t in from..to }
+        val all = listOf(s.observed, s.model, s.third).flatten().filter { it.t in from..to }
         // Axis starts at 0.5 m; it only extends lower if a reading actually goes below that
         val lo = minOf(0.5, kotlin.math.floor((all.minOfOrNull { it.h } ?: 0.5) * 2) / 2)
         val hi = maxOf(2.5, all.maxOfOrNull { it.h } ?: 2.5)
@@ -850,21 +785,21 @@ fun TideChart(s: UiState, from: Long, to: Long, selT: Long, modifier: Modifier) 
                 pathEffect = if (dashed) PathEffect.dashPathEffect(floatArrayOf(18f, 10f)) else null))
         }
         clipRectSafe(left, size.width, top, bottom) {
-            series(s.ukho, UKHO_COLOR, true)
+            series(s.third, THIRD_COLOR, true)
             series(s.model, MODEL_COLOR, false)
             series(s.observed, OBS_COLOR, false)
         }
         val now = Instant.now().epochSecond
         if (now in from..to) drawLine(nowLine, Offset(x(now), top), Offset(x(now), bottom), 2f,
             pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)))
-        drawTurningLabels(obsTp.map { it to OBS_COLOR } + modelTp.map { it to MODEL_COLOR } + thirdTp.map { it to UKHO_COLOR }, ::x, ::y,
+        drawTurningLabels(obsTp.map { it to OBS_COLOR } + modelTp.map { it to MODEL_COLOR } + thirdTp.map { it to THIRD_COLOR }, ::x, ::y,
             left, size.width, 2f, size.height - 2f, reserved, labelBg,
-            curves = listOf(s.observed, s.model, s.ukho).map { c ->
+            curves = listOf(s.observed, s.model, s.third).map { c ->
                 c.filter { it.t in from..to }.map { Offset(x(it.t), y(it.h)) }
             })
         // slider time: a vertical line with a dot where it crosses each curve
         drawLine(selLine.copy(alpha = 0.7f), Offset(x(selT), top), Offset(x(selT), bottom), 1.5.dp.toPx())
-        listOf(s.observed to OBS_COLOR, s.model to MODEL_COLOR, s.ukho to UKHO_COLOR).forEach { (pts, c) ->
+        listOf(s.observed to OBS_COLOR, s.model to MODEL_COLOR, s.third to THIRD_COLOR).forEach { (pts, c) ->
             Curves.at(pts, selT)?.let { h ->
                 drawCircle(selLine, 5.dp.toPx(), Offset(x(selT), y(h)))
                 drawCircle(c, 3.5.dp.toPx(), Offset(x(selT), y(h)))
@@ -968,7 +903,7 @@ fun HighLowTable(s: UiState, from: Long, to: Long) {
     Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
         HighLowColumn("Actual (gauge)", OBS_COLOR, actual, fmt, Modifier.weight(1f))
         HighLowColumn(if (s.gauge == null) "Poole model" else "Prediction", MODEL_COLOR, model, fmt, Modifier.weight(1f))
-        HighLowColumn(s.thirdLabel, UKHO_COLOR, third, fmt, Modifier.weight(1f))
+        if (s.third.isNotEmpty()) HighLowColumn("WorldTides", THIRD_COLOR, third, fmt, Modifier.weight(1f))
     }
     s.launchDepth?.let { dep ->
         val w = launchWindows(s.model, dep, from, to)
@@ -1022,7 +957,7 @@ fun AboutDialog(onClose: () -> Unit) {
                 Spacer(Modifier.height(8.dp))
                 Text("Tide heights for Poole Quay: the Environment Agency gauge, our own prediction from 17 years " +
                     "of gauge readings corrected for Bournemouth Airport pressure and wind, and a third curve from " +
-                    "UKHO or WorldTides. Tap the gauge name at the top to switch to another " +
+                    "WorldTides if you add your own key. Tap the gauge name at the top to switch to another " +
                     "UK tide gauge, and star the ones you use in Favourites.", fontSize = 14.sp)
                 Spacer(Modifier.height(12.dp))
                 Text("Contact", fontWeight = FontWeight.Bold, fontSize = 14.sp)
@@ -1044,7 +979,7 @@ fun AboutDialog(onClose: () -> Unit) {
                     "as is, without warranty, and the authors accept no liability for any loss or damage arising from its use.",
                     fontSize = 13.sp)
                 Spacer(Modifier.height(12.dp))
-                Text("Data: Environment Agency, Open-Meteo, MET Norway, UK Hydrographic Office (ADMIRALTY), WorldTides and NOAA.",
+                Text("Data: Environment Agency, Open-Meteo, MET Norway, WorldTides (only with your own key) and NOAA.",
                     fontSize = 12.sp, color = muted)
                 Spacer(Modifier.height(6.dp))
                 Text("Wind and pressure line: weather data by Open-Meteo.com (CC BY 4.0).", fontSize = 12.sp, color = muted)
@@ -1079,8 +1014,6 @@ fun OpenMeteoCredit() {
 }
 
 const val METNO_CREDIT = "Weather forecast from the Norwegian Meteorological Institute (MET Norway), licensed under CC BY 4.0; shown as weather symbols, wind arrows, mean and gust speeds in knots and air temperatures."
-/** Exact acknowledgement the ADMIRALTY API terms (clause 2.3) require. */
-const val UKHO_CREDIT = "Contains ADMIRALTY® data: © Crown copyright and database right"
 const val EA_CREDIT = "This uses Environment Agency flood and river level data from the real-time data API (Beta)."
 
 /** Attributions: the credit and licence each data source asks for, with links. */
@@ -1100,10 +1033,6 @@ fun AttributionsDialog(onClose: () -> Unit) {
                 Body("Poole Quay gauge (station 44232) and the other tide gauges in the gauge list. $EA_CREDIT Contains public sector information licensed under the Open Government Licence v3.0. The Poole model and the other gauges' predictions were fitted to Environment Agency gauge records.")
                 Link("Open Government Licence v3.0", "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/")
                 Link("EA real-time flood-monitoring API", "https://environment.data.gov.uk/flood-monitoring/doc/reference")
-
-                Head("UK Hydrographic Office (ADMIRALTY)")
-                Body("$UKHO_CREDIT. UKHO high and low waters come from the ADMIRALTY UK Tidal API using your own key, and are kept on this phone for no more than 24 hours.")
-                Link("ADMIRALTY Developer Portal", "https://developer.admiralty.co.uk")
 
                 Head("Open-Meteo")
                 Body("Weather data by Open-Meteo.com, licensed under CC BY 4.0. Forecasts include data from national weather services, including the UK Met Office (CC BY-SA 4.0), DWD and ECMWF (CC BY 4.0).")
@@ -1146,7 +1075,7 @@ fun AttributionsDialog(onClose: () -> Unit) {
         confirmButton = { TextButton(onClick = onClose) { Text("Back") } })
 }
 
-/** Step-by-step instructions for getting the UKHO and WorldTides keys, with links. */
+/** Step-by-step instructions for getting a WorldTides key, with links. */
 @Composable
 fun KeyHelpDialog(onClose: () -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -1157,26 +1086,18 @@ fun KeyHelpDialog(onClose: () -> Unit) {
         }.padding(vertical = 4.dp))
     @Composable fun Step(n: Int, text: String) = Text("$n. $text", fontSize = 13.sp, modifier = Modifier.padding(vertical = 2.dp))
     AlertDialog(onDismissRequest = onClose,
-        title = { Text("Getting the API keys") },
+        title = { Text("Getting a WorldTides key") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("UKHO (free)", fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                Link("developer.admiralty.co.uk", "https://developer.admiralty.co.uk")
-                Step(1, "Sign up for a free account on the ADMIRALTY Developer Portal and sign in.")
-                Step(2, "Open Products, choose UK Tidal API – Discovery and subscribe. The Discovery tier is free.")
-                Step(3, "Go to your Profile. Under Subscriptions, press Show next to the Primary key.")
-                Step(4, "Copy the key and paste it into UKHO subscription key in Settings, then press Save.")
-                Link("Open my Profile page", "https://developer.admiralty.co.uk/profile")
-                Spacer(Modifier.height(16.dp))
                 Text("WorldTides (paid)", fontWeight = FontWeight.Bold, fontSize = 14.sp)
                 Link("worldtides.info", "https://www.worldtides.info")
                 Step(1, "Register for an account at worldtides.info and sign in.")
                 Step(2, "Buy credits if you need them. Each refresh uses credits; the app caches results for 12 hours.")
                 Step(3, "Open the API key page from your account and copy the key.")
-                Step(4, "Paste it into WorldTides key in Settings, choose WorldTides as the third curve, then press Save.")
+                Step(4, "Paste it into WorldTides key in Settings, then press Save.")
                 Link("Open the API key page", "https://www.worldtides.info/apikey")
                 Spacer(Modifier.height(12.dp))
-                Text("Keys are stored only on this phone. Don't share them; if one leaks, regenerate it on the provider's site.",
+                Text("The key is stored only on this phone. Don't share it; if it leaks, regenerate it on worldtides.info.",
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
@@ -1184,16 +1105,14 @@ fun KeyHelpDialog(onClose: () -> Unit) {
 }
 
 @Composable
-fun SettingsDialog(ukho: String, worldTides: String, source: String, place: WxPlace?, launch: Double?, errors: List<String>,
-                   onDismiss: () -> Unit, onSave: (String, String, String, WxPlace?, Double?) -> Unit) {
+fun SettingsDialog(worldTides: String, place: WxPlace?, launch: Double?, errors: List<String>,
+                   onDismiss: () -> Unit, onSave: (String, WxPlace?, Double?) -> Unit) {
     var depthText by remember { mutableStateOf(launch?.let { "%.2f".format(it) } ?: "") }
     var fixed by remember { mutableStateOf(place != null) }
     var wp by remember { mutableStateOf(place) }
     var showPlacePicker by remember { mutableStateOf(false) }
     if (showPlacePicker) PlacePickerDialog(wp, onDismiss = { showPlacePicker = false }) { wp = it; fixed = true; showPlacePicker = false }
-    var uk by remember { mutableStateOf(ukho) }
     var wt by remember { mutableStateOf(worldTides) }
-    var src by remember { mutableStateOf(source) }
     val hidden = androidx.compose.ui.text.input.PasswordVisualTransformation()
     var showHelp by remember { mutableStateOf(false) }
     if (showHelp) KeyHelpDialog { showHelp = false }
@@ -1233,33 +1152,21 @@ fun SettingsDialog(ukho: String, worldTides: String, source: String, place: WxPl
                     Text(if (wp == null) "Choose a place on the map" else "Change place")
                 }
                 Spacer(Modifier.height(12.dp))
-                Text("Third curve", fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                listOf("ukho" to "UKHO (free)", "worldtides" to "WorldTides (paid)").forEach { (value, label) ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(selected = src == value, onClick = { src = value })
-                        Text(label, fontSize = 14.sp)
-                    }
-                }
-                Spacer(Modifier.height(4.dp))
-                OutlinedButton(onClick = { showHelp = true }) { Text("How to get the API keys") }
-                Spacer(Modifier.height(8.dp))
-                Text("UKHO: free key from the ADMIRALTY Developer Portal (UK Tidal API, Discovery tier).", fontSize = 13.sp)
-                OutlinedTextField(uk, { uk = it }, singleLine = true, label = { Text("UKHO subscription key") },
-                    visualTransformation = hidden)
-                Spacer(Modifier.height(12.dp))
-                Text("WorldTides key (paid credits), used when the third curve is set to WorldTides.",
-                    fontSize = 13.sp)
+                Text("WorldTides curve (optional)", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Text("If you have your own WorldTides key (paid credits), the app adds WorldTides predictions as a dashed " +
+                    "orange curve. Leave blank for none.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 OutlinedTextField(wt, { wt = it }, singleLine = true, label = { Text("WorldTides key") },
                     visualTransformation = hidden)
+                OutlinedButton(onClick = { showHelp = true }) { Text("How to get a WorldTides key") }
                 Spacer(Modifier.height(8.dp))
-                Text("Keys are stored only on this phone.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("The key is stored only on this phone.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(12.dp))
                 OutlinedButton(onClick = { showErrors = true }, enabled = errors.isNotEmpty()) {
                     Text(if (errors.isEmpty()) "No errors" else "Error details (${errors.size - 1})")
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(uk, wt, src, if (fixed) wp else null, depthText.toDoubleOrNull()) }) { Text("Save") } },
+        confirmButton = { TextButton(onClick = { onSave(wt, if (fixed) wp else null, depthText.toDoubleOrNull()) }) { Text("Save") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
 }
 
@@ -1343,7 +1250,7 @@ fun GaugePicker(gauges: List<Gauge>, selected: String, favourites: Set<String>, 
                     }
                     Spacer(Modifier.height(8.dp))
                     Text("Each gauge shows its Environment Agency readings, a prediction from harmonics fitted to a " +
-                        "year of those readings, and UKHO or WorldTides for the nearest port if you have a key. " +
+                        "year of those readings, and WorldTides if you have your own key. " +
                         "Chart datum comes from the National Tide Gauge Network where there is one; elsewhere it is " +
                         "estimated from the fit and the network gauges nearby, so it may be out by 10–20 cm.",
                         fontSize = 11.sp, color = muted, lineHeight = 13.sp)
