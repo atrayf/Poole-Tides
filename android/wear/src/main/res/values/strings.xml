@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Actual Tides UK</string>
+    <string name="tile_label">Tide now</string>
+</resources>
