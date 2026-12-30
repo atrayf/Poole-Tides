@@ -7,3 +7,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "PooleTides"
 include(":app")
+include(":wear")

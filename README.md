@@ -79,3 +79,21 @@ echo "sdk.dir=/path/to/android-sdk" > local.properties
 The release APK is signed with the debug key so it can be sideloaded. Use a proper key before publishing to Play.
 
 To refresh the model, run `python3 model/fit_model.py <data-dir> <out-dir>`. Then copy `poole_astro_10min.bin` and `surge_model.json` into `android/app/src/main/assets/`, and the `test_fixtures/*` files into `android/app/src/test/resources/`.
+
+## Watch app (Wear OS)
+
+`android/wear` is the watch version: height now (gauge if it read within 45 minutes, else the
+model), rising or falling, a curve from 3 hours ago to 21 hours ahead, the next high and low
+waters, a gauge list (Poole Quay, then every gauge by region), and a "Tide now" tile.
+
+It has no model code of its own. At build time it takes `TideModel.kt`, `Gauges.kt`, `Store.kt`
+and `Sources.kt` from the phone app, with the model data in `assets`, so the watch predicts
+exactly what the phone does. It runs on its own (standalone), fetching gauge readings over the
+watch's connection. Same application id and signing key as the phone app; watch version codes
+start at 100001.
+
+```
+cd android
+./gradlew :wear:assembleRelease    # wear/build/outputs/apk/release/wear-release.apk
+adb -s <watch> install -r wear/build/outputs/apk/release/wear-release.apk
+```
