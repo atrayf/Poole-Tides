@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.sp
  * so change both together.
  */
 const val PRIVACY_URL = "https://atrayf.github.io/Poole-Tides/privacy.html"
-const val PRIVACY_UPDATED = "17 December 2026"
+const val PRIVACY_UPDATED = "30 December 2026"
 
 val PRIVACY_INTRO = "Actual Tides UK shows tide heights, weather and tidal streams for Poole Harbour and tide gauges around the UK. " +
     "This policy explains what the app does with information about you. In short: the app does not " +
@@ -59,7 +59,7 @@ val PRIVACY_SECTIONS: List<Pair<String, List<String>>> = listOf(
         "WorldTides: tide predictions for Poole, only if you enter your own WorldTides key, which is sent " +
             "with each request.",
         "OpenStreetMap and OpenSeaMap tile servers: map and seamark images for the area shown on the " +
-            "tidal flow chart. The request reveals which part of the map you are looking at.",
+            "tidal flow, tide gauge and weather location maps. The request reveals which part of the map you are looking at.",
         "The tidal stream data (from the Copernicus Marine Service) and the tide model are built into " +
             "the app, so they need no internet requests.",
         "Links in the app, such as data credits or the contact email address, open in your browser or " +

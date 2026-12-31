@@ -94,7 +94,7 @@ fun TidalFlowScreen(onBack: () -> Unit) {
     var coast by remember { mutableStateOf<Coastline?>(null) }
     var astro by remember { mutableStateOf<AstroTable?>(null) }
     var loadError by remember { mutableStateOf<String?>(null) }
-    val tiles = remember { MapTiles(ctx.applicationContext) }
+    val tiles = remember { MapTiles.shared(ctx) }
     val prefs = remember { Store.prefs(ctx) }
     var chart by remember { mutableStateOf(prefs.getBoolean("flow_chart", true)) }
     LaunchedEffect(Unit) {
@@ -305,10 +305,7 @@ fun TidalFlowScreen(onBack: () -> Unit) {
                         fontSize = 12.sp, color = Color.White)
                     if (refText.isNotEmpty()) Text(refText, fontSize = 12.sp, color = Color.White)
                 }
-                if (chart) Text("© OpenStreetMap contributors · OpenSeaMap", fontSize = 10.sp, color = Color.Black,
-                    modifier = Modifier.align(Alignment.BottomEnd).background(Color(0xCCFFFFFF))
-                        .clickable { openUrl(ctx, "https://www.openstreetmap.org/copyright") }
-                        .padding(horizontal = 4.dp, vertical = 2.dp))
+                if (chart) MapCredit(Modifier.align(Alignment.BottomEnd))
                 loadError?.let {
                     Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.align(Alignment.Center).padding(24.dp))
                 }
@@ -361,11 +358,21 @@ private fun SpeedKey(modifier: Modifier) {
     }
 }
 
+/** The credit the OpenStreetMap and OpenSeaMap licences ask for, shown on every map that uses their tiles. */
+@Composable
+internal fun MapCredit(modifier: Modifier) {
+    val ctx = LocalContext.current
+    Text("© OpenStreetMap contributors · OpenSeaMap", fontSize = 10.sp, color = Color.Black,
+        modifier = modifier.background(Color(0xCCFFFFFF))
+            .clickable { openUrl(ctx, "https://www.openstreetmap.org/copyright") }
+            .padding(horizontal = 4.dp, vertical = 2.dp))
+}
+
 /**
  * OSM tiles with the OpenSeaMap seamarks on top. The tile zoom keeps map text about
  * its intended size; a tile not loaded yet is stood in for by a cut of its parent.
  */
-private fun DrawScope.drawTiles(tiles: MapTiles, cx: Double, cy: Double, k: Double, w: Float, h: Float, density: Float) {
+internal fun DrawScope.drawTiles(tiles: MapTiles, cx: Double, cy: Double, k: Double, w: Float, h: Float, density: Float) {
     val tilePx = 256.0 * density.coerceIn(1f, 2f)
     val z = kotlin.math.round(kotlin.math.log2(k * 2 * PI / tilePx)).toInt().coerceIn(2, 18)
     val n = 1 shl z
