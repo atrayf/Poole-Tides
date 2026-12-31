@@ -14,8 +14,8 @@ android {
         // Phone builds jumped from 49 to 200050 (v0.16.1) so they always install over the watch
         // build (100001 and up) if that lands on a phone by mistake, and a watch APK can never
         // replace the phone app (Android refuses a lower version). Keep phone codes above 200000.
-        versionCode = 200050
-        versionName = "0.16.1"
+        versionCode = 200051
+        versionName = "0.16.2"
     }
     // One fixed key for every build (cloud or PC, debug or release), so a new APK always
     // installs over the old one. The key is in the repo on purpose: this app is side-loaded,

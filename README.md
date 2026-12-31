@@ -46,7 +46,8 @@ In the app, the surge term uses Open-Meteo's free hourly pressure and wind for B
 ## Other UK gauges (`model/fit_gauges.py`)
 
 Tap the gauge name at the top of the screen to pick another gauge, from a list (with search
-and starred Favourites) or a map: 71 tide gauges round the UK from the EA feed, which
+and starred Favourites) or a map (OpenStreetMap with OpenSeaMap seamarks, like the flow
+page and the weather place picker): 71 tide gauges round the UK from the EA feed, which
 carries the whole National Tide Gauge Network (Scotland, Wales, Northern Ireland, Isle of Man)
 as well as England's local gauges. For each one the app shows the EA readings,
 a harmonic prediction (UTide fit to a year of the EA daily archive, Dec 2025 to Dec 2026, no

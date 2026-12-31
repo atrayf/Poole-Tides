@@ -17,12 +17,12 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Map tiles for the flow screen: OpenStreetMap as the base and the OpenSeaMap
+ * Map tiles for the flow screen, the gauge map and the weather place picker: OpenStreetMap as the base and the OpenSeaMap
  * seamark layer on top. Following the OSM tile usage policy, only the tiles on
  * screen are fetched, with this app's own User-Agent, two at a time, and kept on
  * the phone for at least 7 days (then checked again with If-Modified-Since).
  */
-class MapTiles(ctx: Context) {
+class MapTiles private constructor(ctx: Context) {
     enum class Layer(val dir: String, val url: String, val maxZoom: Int) {
         OSM("osm", "https://tile.openstreetmap.org/%d/%d/%d.png", 19),
         SEAMARK("seamark", "https://tiles.openseamap.org/seamark/%d/%d/%d.png", 18),
@@ -109,6 +109,13 @@ class MapTiles(ctx: Context) {
     }
 
     companion object {
+        @Volatile private var instance: MapTiles? = null
+
+        /** One set of tiles for every map in the app, so they share the memory cache and the two-at-a-time limit. */
+        fun shared(ctx: Context): MapTiles = instance ?: synchronized(this) {
+            instance ?: MapTiles(ctx.applicationContext).also { instance = it }
+        }
+
         private const val WEEK = 7L * 86400 * 1000
         val USER_AGENT = "ActualTidesUK/${BuildConfig.VERSION_NAME} (Lilliput Sailing Club tides app; https://github.com/atrayf/poole-tides)"
     }

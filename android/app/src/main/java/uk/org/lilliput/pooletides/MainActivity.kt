@@ -987,7 +987,7 @@ fun AboutDialog(onClose: () -> Unit) {
                 Spacer(Modifier.height(6.dp))
                 Text("Wind forecast band: $METNO_CREDIT", fontSize = 12.sp, color = muted)
                 Spacer(Modifier.height(6.dp))
-                Text("Tidal flow map: $COPERNICUS_CREDIT Map © OpenStreetMap contributors, seamarks OpenSeaMap (CC BY-SA). " +
+                Text("Tidal flow map: $COPERNICUS_CREDIT All maps © OpenStreetMap contributors, seamarks OpenSeaMap (CC BY-SA). " +
                     "Coastline: Natural Earth.", fontSize = 12.sp, color = muted)
                 Text("Data sources and credits ›", fontSize = 14.sp, color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.clickable { showCredits = true }.padding(vertical = 6.dp))
@@ -1055,12 +1055,12 @@ fun AttributionsDialog(onClose: () -> Unit) {
                 Link("Copernicus Marine licence", "https://marine.copernicus.eu/user-corner/service-commitments-and-licence")
 
                 Head("OpenStreetMap and OpenSeaMap")
-                Body("The chart behind the tidal flow map: map data © OpenStreetMap contributors, available under the Open Database Licence; seamarks from OpenSeaMap (CC BY-SA). Tiles are fetched only for the area on screen and kept on the phone for a week.")
+                Body("The chart on the tidal flow, tide gauge and weather location maps: map data © OpenStreetMap contributors, available under the Open Database Licence; seamarks from OpenSeaMap (CC BY-SA). Tiles are fetched only for the area on screen and kept on the phone for a week.")
                 Link("OpenStreetMap copyright", "https://www.openstreetmap.org/copyright")
                 Link("OpenSeaMap", "https://www.openseamap.org")
 
                 Head("Natural Earth")
-                Body("Coastline on the tidal flow map: Natural Earth 10 m land, public domain.")
+                Body("Coastline shown on the maps when chart tiles are not available: Natural Earth 10 m land, public domain.")
                 Link("naturalearthdata.com", "https://www.naturalearthdata.com/")
 
                 Head("NOAA NCEI")

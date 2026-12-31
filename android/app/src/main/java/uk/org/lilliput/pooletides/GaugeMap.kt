@@ -3,9 +3,10 @@ package uk.org.lilliput.pooletides
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
@@ -55,7 +56,8 @@ private object MapCoast {
 class MapFrame(val sx: (Double) -> Float, val sy: (Double) -> Float, val spanDeg: Double)
 
 /**
- * Zoomable, pannable UK map on the Natural Earth coastline (offline). [onTap] gets the
+ * Zoomable, pannable UK map: OpenStreetMap with the OpenSeaMap seamarks, over a built-in
+ * Natural Earth coastline that shows until the tiles arrive or when offline. [onTap] gets the
  * tapped position and a function giving the on-screen distance from it to any lat/lon,
  * so a caller can pick the nearest marker. [overlay] draws markers on top.
  */
@@ -64,6 +66,8 @@ fun UkMap(modifier: Modifier, startLat: Double = 55.0, startLon: Double = -3.2, 
           onTap: (lat: Double, lon: Double, screenDist: (Double, Double) -> Double) -> Unit,
           overlay: androidx.compose.ui.graphics.drawscope.DrawScope.(MapFrame) -> Unit) {
     val ctx = LocalContext.current
+    val tiles = remember { MapTiles.shared(ctx) }
+    val density = LocalDensity.current.density
     var coast by remember { mutableStateOf(MapCoast.paths) }
     LaunchedEffect(Unit) {
         if (coast == null) coast = withContext(Dispatchers.Default) {
@@ -77,8 +81,9 @@ fun UkMap(modifier: Modifier, startLat: Double = 55.0, startLon: Double = -3.2, 
     var size by remember { mutableStateOf(androidx.compose.ui.geometry.Size.Zero) }
     val sea = Color(0xFF0E2233); val land = Color(0xFF2C3A33); val shore = Color(0xFF6C8579)
     val tap by rememberUpdatedState(onTap)
-    Box(modifier.clipToBounds()) {
-        Canvas(Modifier.fillMaxSize()
+    // the credit sits under the map, not on it, so it never hides a marker or takes its taps
+    Column(modifier) {
+        Canvas(Modifier.fillMaxWidth().weight(1f).clipToBounds()
             .pointerInput(Unit) {
                 detectTransformGestures { centroid, pan, zoom, _ ->
                     if (k == 0.0) return@detectTransformGestures
@@ -119,9 +124,12 @@ fun UkMap(modifier: Modifier, startLat: Double = 55.0, startLon: Double = -3.2, 
                     for (p in paths) { drawPath(p, land); drawPath(p, shore, style = Stroke(width = (1.0 / k).toFloat())) }
                 }
             }
+            tiles.version.intValue  // redraw when a tile arrives
+            drawTiles(tiles, cx, cy, k, w, h, density)
             overlay(MapFrame({ lon -> ((mercX(lon) - cx) * k + w / 2).toFloat() },
                 { lat -> (-(mercY(lat) - cy) * k + h / 2).toFloat() }, w / k * 180 / PI))
         }
+        MapCredit(Modifier.align(Alignment.End))
     }
 }
 
@@ -139,7 +147,7 @@ fun GaugeMap(gauges: List<Gauge>, selected: String, favourites: Set<String>, mod
     val hit = with(density) { 28.dp.toPx() }
     val dotR = with(density) { 5.dp.toPx() }
     val textPx = with(density) { 11.sp.toPx() }
-    val sea = Color(0xFF0E2233); val dot = Color(0xFF7FD1F0); val gold = Color(0xFFFFCA28)
+    val sea = Color(0xFF0E2233); val dot = Color(0xFF1565C0); val gold = Color(0xFFFFCA28)
     UkMap(modifier, onTap = { _, _, dist ->
         val best = places.minByOrNull { dist(it.third.first, it.third.second) }
         if (best != null && dist(best.third.first, best.third.second) <= hit) onPick(best.first)
@@ -153,7 +161,9 @@ fun GaugeMap(gauges: List<Gauge>, selected: String, favourites: Set<String>, mod
         for ((id, name, ll) in places) {
             val x = f.sx(ll.second); val y = f.sy(ll.first)
             if (x < -50 || x > w + 50 || y < -50 || y > h + 50) continue
-            drawCircle(Color.Black, dotR + 1.5f, Offset(x, y))
+            // dark then white rim, so dots show on the light chart and the dark offline map
+            drawCircle(Color.Black, dotR * 1.5f, Offset(x, y))
+            drawCircle(Color.White, dotR * 1.3f, Offset(x, y))
             drawCircle(if (id in favourites) gold else dot, dotR, Offset(x, y))
             // names once zoomed in, skipping any that would overlap one already drawn
             if (f.spanDeg < 6 || id == selected || id in favourites) {
@@ -165,7 +175,9 @@ fun GaugeMap(gauges: List<Gauge>, selected: String, favourites: Set<String>, mod
                 }
             }
         }
-        drawCircle(Color.White, dotR * 2.2f, Offset(f.sx(sel.second), f.sy(sel.first)), style = Stroke(width = dotR / 2))
+        val ring = Offset(f.sx(sel.second), f.sy(sel.first))
+        drawCircle(Color.White, dotR * 2.4f, ring, style = Stroke(width = dotR))
+        drawCircle(Color(0xFFD32F2F), dotR * 2.4f, ring, style = Stroke(width = dotR / 2))
     }
 }
 
